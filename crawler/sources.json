@@ -1,0 +1,9 @@
+[
+  {
+    "name": "Contoh Sumber Terbuka",
+    "url": "https://example.com/latihan-soal-cpns",
+    "frequency": "DAILY",
+    "enabled": false,
+    "note": "Ganti dengan URL sumber soal legal/terbuka lalu ubah enabled ke true"
+  }
+]
