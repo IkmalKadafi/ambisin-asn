@@ -593,3 +593,7 @@ BEGIN
     );
 END;
 $$;
+
+-- Batasi RPC khusus profil & dashboard pribadi hanya untuk user yang sudah login
+REVOKE EXECUTE ON FUNCTION public.get_user_dashboard() FROM anon;
+REVOKE EXECUTE ON FUNCTION public.upsert_user_profile(TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN) FROM anon;
