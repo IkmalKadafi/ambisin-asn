@@ -1,8 +1,9 @@
 // ============================================================================
-// Konfigurasi Supabase (Isi dengan kredensial project Supabase kamu)
-// Jika dibiarkan kosong, aplikasi otomatis berjalan dalam Mode Demo Lokal.
+// Konfigurasi Live Supabase (AmbisinASN Production)
+// Publishable key aman untuk sisi client/browser (seluruh tabel sensitif
+// diproteksi RLS & REVOKE di PostgreSQL).
 // ============================================================================
 window.APP_CONFIG = {
-  SUPABASE_URL: '',      // Contoh: 'https://xyzcompany.supabase.co'
-  SUPABASE_ANON_KEY: ''  // Contoh: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+  SUPABASE_URL: 'https://hhjgggxyrpjldbiseogm.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_WqsOOckCOGPP6VxWVqiLOA_dJf0bZaL'
 };
