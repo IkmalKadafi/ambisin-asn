@@ -114,6 +114,38 @@ def fetch_existing_from_supabase() -> list[dict]:
         return all_rows
 
 
+def fetch_existing_from_staging_sheet() -> list[dict]:
+    """Tarik hash_teks & pertanyaan yang sudah ada di Google Sheets Staging_Review agar tidak pernah di-insert ganda."""
+    sa_json = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON")
+    sheet_id = os.getenv("GOOGLE_SHEET_ID")
+    if not sa_json or not sheet_id:
+        return []
+
+    try:
+        import gspread
+        from google.oauth2.service_account import Credentials
+
+        creds = Credentials.from_service_account_info(
+            json.loads(sa_json),
+            scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"],
+        )
+        ws = gspread.authorize(creds).open_by_key(sheet_id).worksheet("Staging_Review")
+        rows = ws.get_all_values()
+        items = []
+        for idx, r in enumerate(rows[1:], start=2):
+            if len(r) >= 9 and r[8].strip():
+                items.append({
+                    "id": f"staging_row_{idx}",
+                    "hash_teks": r[1].strip() if len(r) > 1 else "",
+                    "pertanyaan": r[8].strip(),
+                })
+        print(f"[OK] Berhasil menarik {len(items)} soal dari Staging_Review untuk acuan deduplikasi.")
+        return items
+    except Exception as exc:
+        print(f"[WARN] Gagal menarik Staging_Review: {exc}")
+        return []
+
+
 def fetch_incremental(source: dict, logs: dict, snapshot_dir: Path) -> str | None:
     url = source["url"]
     entry = logs.get(url, {"consecutive_failures": 0})
@@ -440,7 +472,8 @@ def main() -> None:
             if ok:
                 validated_items.append(clean_item)
 
-    existing_questions = fetch_existing_from_supabase()
+    # Gabungkan acuan deduplikasi dari 2 sumber: Bank Soal Live Supabase + Antrean Staging_Review (Strict Append-Only)
+    existing_questions = fetch_existing_from_supabase() + fetch_existing_from_staging_sheet()
     final_items = check_duplicates(validated_items, existing_questions)
 
     if args.dry_run:

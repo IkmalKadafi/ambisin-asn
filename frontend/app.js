@@ -416,24 +416,89 @@ const App = {
     } else {
       area.innerHTML = `
         ${profileBtn}
-        <button onclick="App.loginGoogle()" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700">
-          Login Google
+        <button onclick="App.openAuthModal()" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm">
+          Masuk / Daftar
         </button>
       `;
     }
   },
 
+  openAuthModal() {
+    document.getElementById('auth-modal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'auth-modal';
+    modal.className = 'fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4';
+    modal.innerHTML = `
+      <div class="fade-in bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-lg font-extrabold text-slate-900">Masuk ke AmbisinASN</h2>
+          <button onclick="document.getElementById('auth-modal').remove()" class="text-slate-400 hover:text-slate-700 text-lg font-bold">&times;</button>
+        </div>
+        <p class="text-xs text-slate-500 mb-4">Simpan progres latihan, riwayat simulasi CAT, dan profil formasimu secara permanen di cloud.</p>
+
+        <button onclick="App.loginGoogle()" class="w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-bold text-slate-800 flex items-center justify-center gap-2 shadow-sm">
+          <span>Lanjutkan dengan Google</span>
+        </button>
+
+        <div class="my-4 flex items-center gap-2 text-[11px] text-slate-400">
+          <div class="flex-1 h-px bg-slate-200"></div>
+          <span>ATAU EMAIL</span>
+          <div class="flex-1 h-px bg-slate-200"></div>
+        </div>
+
+        <form onsubmit="App.handleEmailAuth(event)" class="space-y-3">
+          <input id="auth-email" type="email" required placeholder="nama@email.com"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <input id="auth-pass" type="password" required minlength="6" placeholder="Password (minimal 6 karakter)"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button type="submit" data-mode="login" onclick="this.form.dataset.mode='login'"
+              class="py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">
+              Masuk
+            </button>
+            <button type="submit" data-mode="signup" onclick="this.form.dataset.mode='signup'"
+              class="py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800">
+              Daftar Baru
+            </button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  },
+
+  async handleEmailAuth(e) {
+    e.preventDefault();
+    if (!this.supabase) return;
+    const mode = e.target.dataset.mode || 'login';
+    const email = document.getElementById('auth-email').value.trim();
+    const password = document.getElementById('auth-pass').value;
+
+    const { error } = mode === 'signup'
+      ? await this.supabase.auth.signUp({ email, password })
+      : await this.supabase.auth.signInWithPassword({ email, password });
+
+    if (error) {
+      this.toast(error.message, 'warn');
+      return;
+    }
+    document.getElementById('auth-modal')?.remove();
+    this.toast(mode === 'signup' ? 'Pendaftaran berhasil! Cek email jika perlu konfirmasi.' : 'Berhasil masuk ke akun cloud!', 'success');
+  },
+
   async loginGoogle() {
     if (!this.supabase) return;
-    await this.supabase.auth.signInWithOAuth({
+    const { error } = await this.supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin }
     });
+    if (error) this.toast('Login Google gagal: ' + error.message, 'warn');
   },
 
   async logout() {
     if (!this.supabase) return;
     await this.supabase.auth.signOut();
+    this.toast('Berhasil keluar dari akun.', 'info');
   },
 
   navigate(view) {
@@ -761,51 +826,54 @@ const App = {
   },
 
   // ==========================================================================
-  // 2. MODE BELAJAR (6 FILTER DINAMIS + BOBOT TKP + LAPOR SOAL)
+  // 2. MODE BELAJAR — BANK SOAL PER KELOMPOK (DEFAULT: BELUM DIKERJAKAN / BARU)
   // ==========================================================================
+  getLocalAnsweredUuidList() {
+    const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    return Object.keys(qHist).filter(id => uuidRe.test(id));
+  },
+
+  getLocalWrongUuidList() {
+    const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    return Object.entries(qHist)
+      .filter(([id, v]) => uuidRe.test(id) && !v.is_correct)
+      .map(([id]) => id);
+  },
+
   renderDrill() {
+    this._activeDeck = null;
     const root = document.getElementById('app-root');
     root.innerHTML = `
       <div class="fade-in space-y-6">
         <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
-              <h1 class="text-lg font-extrabold text-slate-900">Mode Belajar (Topic Drill)</h1>
-              <p class="text-xs text-slate-500">Pembahasan dan bobot nilai langsung muncul setiap kali kamu memilih opsi jawaban.</p>
+              <h1 class="text-lg font-extrabold text-slate-900">Bank Soal Terkelompok (Mode Belajar)</h1>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Pilih kelompok materi di bawah. Secara default hanya <strong>soal baru & belum pernah dikerjakan</strong> yang akan muncul agar belajar lebih fokus.
+              </p>
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-            <select id="f-tahap" onchange="App.syncDrillCategoryOptions()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
-              <option value="SKD" selected>Tahap: SKD</option>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <select id="f-tahap" onchange="App.syncDrillCategoryOptions(); App.loadDrillGroups();" class="px-3 py-2 rounded-xl border border-slate-200 text-sm font-medium">
+              <option value="SKD" selected>Tahap: SKD (TWK, TIU, TKP)</option>
               <option value="SKB">Tahap: SKB Formasi</option>
             </select>
-            <select id="f-kategori" onchange="App.syncDrillSubCategoryOptions()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm"></select>
-            <select id="f-subkategori" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
-              <option value="">Semua Sub-Kategori</option>
-            </select>
-            <select id="f-kesulitan" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+            <select id="f-kategori" onchange="App.loadDrillGroups()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm"></select>
+            <select id="f-kesulitan" onchange="App.loadDrillGroups()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
               <option value="">Semua Kesulitan</option>
               <option value="Mudah">Mudah</option>
               <option value="Sedang">Sedang</option>
               <option value="Sulit">Sulit</option>
             </select>
-            <select id="f-tahun" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
-              <option value="">Semua Edisi</option>
+            <select id="f-tahun" onchange="App.loadDrillGroups()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="">Semua Edisi Tahun</option>
               <option value="2026">Edisi 2026</option>
               <option value="2025">Edisi 2025</option>
             </select>
-            <select id="f-status" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
-              <option value="ALL">Semua Status</option>
-              <option value="UNANSWERED">Belum Dikerjakan</option>
-              <option value="WRONG">Pernah Salah</option>
-            </select>
-          </div>
-
-          <div class="mt-3 flex justify-end">
-            <button onclick="App.loadDrillQuestions()" class="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">
-              Terapkan Filter & Muat Soal
-            </button>
           </div>
         </div>
 
@@ -813,7 +881,7 @@ const App = {
       </div>
     `;
     this.syncDrillCategoryOptions();
-    this.loadDrillQuestions();
+    this.loadDrillGroups();
   },
 
   syncDrillCategoryOptions() {
@@ -823,7 +891,7 @@ const App = {
 
     if (tahap === 'SKD') {
       katEl.innerHTML = `
-        <option value="">Semua Subtes SKD</option>
+        <option value="">Semua Kelompok SKD</option>
         <option value="TWK">TWK (Wawasan Kebangsaan)</option>
         <option value="TIU">TIU (Intelegensia Umum)</option>
         <option value="TKP">TKP (Karakteristik Pribadi)</option>
@@ -835,51 +903,17 @@ const App = {
         `<option value="${r}" ${r === userRumpun ? 'selected' : ''}>SKB: ${r}</option>`
       ).join('');
     }
-    this.syncDrillSubCategoryOptions();
-  },
-
-  async syncDrillSubCategoryOptions() {
-    const tahap = document.getElementById('f-tahap')?.value || 'SKD';
-    const kategori = document.getElementById('f-kategori')?.value || '';
-    const subEl = document.getElementById('f-subkategori');
-    if (!subEl) return;
-
-    let subs = [];
-    if (!this.isDemo && this.supabase) {
-      const { data, error } = await this.supabase.rpc('get_question_subcategories', {
-        p_tahap: tahap,
-        p_kategori: kategori || null
-      });
-      if (!error && Array.isArray(data)) {
-        subs = data.map(r => r.sub_kategori);
-      }
-    }
-
-    if (subs.length === 0) {
-      const bank = window.DEMO_QUESTIONS || [];
-      subs = [...new Set(
-        bank
-          .filter(q => q.tahap === tahap && (!kategori || q.kategori === kategori))
-          .map(q => q.sub_kategori)
-      )];
-    }
-
-    subEl.innerHTML = `<option value="">Semua Sub-Kategori</option>` +
-      subs.map(s => `<option value="${this.escapeHtml(s)}">${this.escapeHtml(s)}</option>`).join('');
   },
 
   startQuickDrill(tahap, kategori, subKategori) {
     this.navigate('drill');
-    setTimeout(async () => {
+    setTimeout(() => {
       const tEl = document.getElementById('f-tahap');
       if (tEl) tEl.value = tahap || 'SKD';
       this.syncDrillCategoryOptions();
       const kEl = document.getElementById('f-kategori');
       if (kEl) kEl.value = kategori;
-      await this.syncDrillSubCategoryOptions();
-      const sEl = document.getElementById('f-subkategori');
-      if (sEl) sEl.value = subKategori;
-      this.loadDrillQuestions();
+      this.openDeck(tahap || 'SKD', kategori, subKategori, 'UNANSWERED');
     }, 40);
   },
 
@@ -889,71 +923,281 @@ const App = {
       const tEl = document.getElementById('f-tahap');
       if (tEl) tEl.value = 'SKB';
       this.syncDrillCategoryOptions();
-      this.loadDrillQuestions();
+      this.loadDrillGroups();
     }, 40);
   },
 
-  async loadDrillQuestions() {
+  async loadDrillGroups() {
     const container = document.getElementById('drill-container');
     if (!container) return;
-    container.innerHTML = `<div class="text-sm text-slate-500 text-center py-8">Memuat soal latihan...</div>`;
+    container.innerHTML = `<div class="text-sm text-slate-500 text-center py-8">Menyusun kelompok bank soal...</div>`;
 
-    const tahap = document.getElementById('f-tahap')?.value || null;
+    const tahap = document.getElementById('f-tahap')?.value || 'SKD';
     let kategori = document.getElementById('f-kategori')?.value || null;
-    const subKategori = document.getElementById('f-subkategori')?.value || null;
     const kesulitan = document.getElementById('f-kesulitan')?.value || null;
     const tahunVal = document.getElementById('f-tahun')?.value;
     const tahun = tahunVal ? parseInt(tahunVal, 10) : null;
-    const statusFilter = document.getElementById('f-status')?.value || 'ALL';
-
     const targetInstansi = (tahap === 'SKB' && this.profile) ? this.profile.instansi : null;
+
     if (tahap === 'SKB' && !kategori && this.profile?.rumpun_skb) {
       kategori = this.profile.rumpun_skb;
     }
+
+    let groups = [];
+    if (this.isDemo) {
+      const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
+      const map = {};
+      (window.DEMO_QUESTIONS || []).forEach((q) => {
+        if (q.tahap !== tahap) return;
+        if (kategori && q.kategori !== kategori) return;
+        if (kesulitan && q.kesulitan !== kesulitan) return;
+        if (tahun && q.tahun_edisi !== tahun) return;
+        if (targetInstansi && q.target_instansi && q.target_instansi.toLowerCase() !== targetInstansi.toLowerCase()) return;
+
+        const key = `${q.kategori}|${q.sub_kategori}`;
+        if (!map[key]) {
+          map[key] = { tahap: q.tahap, kategori: q.kategori, sub_kategori: q.sub_kategori, total_soal: 0, unanswered_count: 0, new_unanswered_count: 0, wrong_count: 0 };
+        }
+        map[key].total_soal++;
+        const h = qHist[q.id];
+        if (!h) {
+          map[key].unanswered_count++;
+          map[key].new_unanswered_count++;
+        } else if (!h.is_correct) {
+          map[key].wrong_count++;
+        }
+      });
+      groups = Object.values(map);
+    } else {
+      const excludeIds = this.user ? null : this.getLocalAnsweredUuidList();
+      const { data, error } = await this.supabase.rpc('get_question_groups', {
+        p_tahap: tahap,
+        p_kategori: kategori,
+        p_kesulitan: kesulitan,
+        p_tahun: tahun,
+        p_instansi: targetInstansi,
+        p_exclude_ids: (excludeIds && excludeIds.length > 0) ? excludeIds : null
+      });
+      if (!error && Array.isArray(data)) {
+        groups = data.map(g => {
+          // Untuk tamu di Live Cloud, hitung juga wrong_count lokal per kelompok
+          let wrongCount = Number(g.wrong_count || 0);
+          if (!this.user) {
+            const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
+            wrongCount = Object.values(qHist).filter(v => v.kategori === g.kategori && v.sub_kategori === g.sub_kategori && !v.is_correct).length;
+          }
+          return { ...g, wrong_count: wrongCount };
+        });
+      }
+    }
+
+    if (groups.length === 0) {
+      container.innerHTML = `
+        <div class="bg-white p-8 rounded-2xl border border-slate-200 text-center">
+          <p class="text-sm font-semibold text-slate-700">Belum ada kelompok soal untuk filter ini.</p>
+          <p class="text-xs text-slate-500 mt-1">Coba pilih "Semua Kesulitan" atau "Semua Edisi Tahun".</p>
+        </div>
+      `;
+      return;
+    }
+
+    // Kelompokkan kartu berdasarkan Kategori utama (TWK / TIU / TKP / Rumpun SKB)
+    const byCategory = {};
+    groups.forEach((g) => {
+      if (!byCategory[g.kategori]) byCategory[g.kategori] = [];
+      byCategory[g.kategori].push(g);
+    });
+
+    container.innerHTML = Object.entries(byCategory).map(([cat, decks]) => {
+      const catUnanswered = decks.reduce((sum, d) => sum + Number(d.unanswered_count || 0), 0);
+      const catTotal = decks.reduce((sum, d) => sum + Number(d.total_soal || 0), 0);
+      return `
+        <section class="mb-7">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <h2 class="text-base font-extrabold text-slate-900">${this.escapeHtml(cat)}</h2>
+              <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800">
+                ${catUnanswered} soal baru / tersisa dari ${catTotal}
+              </span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${decks.map(d => {
+              const total = Number(d.total_soal || 0);
+              const unans = Number(d.unanswered_count || 0);
+              const fresh = Number(d.new_unanswered_count || 0);
+              const wrong = Number(d.wrong_count || 0);
+              const done = Math.max(0, total - unans);
+              const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+              return `
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between hover:border-indigo-300 transition">
+                  <div>
+                    <div class="flex items-start justify-between gap-2">
+                      <h3 class="font-bold text-slate-900 text-sm">${this.escapeHtml(d.sub_kategori)}</h3>
+                      ${fresh > 0
+                        ? `<span class="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">+${fresh} BARU</span>`
+                        : (unans === 0 ? `<span class="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">TUNTAS</span>` : '')}
+                    </div>
+
+                    <div class="mt-3">
+                      <div class="flex justify-between text-[11px] font-semibold text-slate-500 mb-1">
+                        <span>Progres: ${done}/${total} soal</span>
+                        <span>${pct}%</span>
+                      </div>
+                      <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div class="h-full ${pct === 100 ? 'bg-emerald-500' : 'bg-indigo-600'} rounded-full transition-all" style="width:${pct}%"></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="mt-4 flex flex-wrap gap-2">
+                    <button
+                      data-tahap="${this.escapeHtml(d.tahap)}"
+                      data-kat="${this.escapeHtml(d.kategori)}"
+                      data-sub="${this.escapeHtml(d.sub_kategori)}"
+                      onclick="App.openDeck(this.dataset.tahap, this.dataset.kat, this.dataset.sub, 'UNANSWERED')"
+                      class="flex-1 py-2 px-3 rounded-xl text-xs font-bold transition ${unans > 0 ? 'bg-indigo-600 text-white hover:bg-indigo-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                      ${unans > 0 ? `Latih Baru (${unans})` : 'Cek Soal Baru'}
+                    </button>
+                    ${wrong > 0 ? `
+                      <button
+                        data-tahap="${this.escapeHtml(d.tahap)}"
+                        data-kat="${this.escapeHtml(d.kategori)}"
+                        data-sub="${this.escapeHtml(d.sub_kategori)}"
+                        onclick="App.openDeck(this.dataset.tahap, this.dataset.kat, this.dataset.sub, 'WRONG')"
+                        class="py-2 px-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-100">
+                        Salah (${wrong})
+                      </button>
+                    ` : ''}
+                    ${done > 0 ? `
+                      <button
+                        data-tahap="${this.escapeHtml(d.tahap)}"
+                        data-kat="${this.escapeHtml(d.kategori)}"
+                        data-sub="${this.escapeHtml(d.sub_kategori)}"
+                        onclick="App.openDeck(this.dataset.tahap, this.dataset.kat, this.dataset.sub, 'ALL')"
+                        class="py-2 px-2.5 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50">
+                        Semua
+                      </button>
+                    ` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      `;
+    }).join('');
+  },
+
+  async openDeck(tahap, kategori, subKategori, statusFilter = 'UNANSWERED') {
+    this._activeDeck = { tahap, kategori, subKategori, statusFilter };
+    const container = document.getElementById('drill-container');
+    if (!container) return;
+    container.innerHTML = `<div class="text-sm text-slate-500 text-center py-8">Memuat soal kelompok ${this.escapeHtml(subKategori)}...</div>`;
+
+    const kesulitan = document.getElementById('f-kesulitan')?.value || null;
+    const tahunVal = document.getElementById('f-tahun')?.value;
+    const tahun = tahunVal ? parseInt(tahunVal, 10) : null;
+    const targetInstansi = (tahap === 'SKB' && this.profile) ? this.profile.instansi : null;
 
     let questions = [];
     if (this.isDemo) {
       const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
       questions = (window.DEMO_QUESTIONS || []).filter((q) => {
-        if (tahap && q.tahap !== tahap) return false;
-        if (kategori && q.kategori !== kategori) return false;
-        if (subKategori && q.sub_kategori !== subKategori) return false;
+        if (q.tahap !== tahap || q.kategori !== kategori || q.sub_kategori !== subKategori) return false;
         if (kesulitan && q.kesulitan !== kesulitan) return false;
         if (tahun && q.tahun_edisi !== tahun) return false;
         if (targetInstansi && q.target_instansi && q.target_instansi.toLowerCase() !== targetInstansi.toLowerCase()) return false;
         if (statusFilter === 'UNANSWERED' && qHist[q.id]) return false;
         if (statusFilter === 'WRONG' && (!qHist[q.id] || qHist[q.id].is_correct)) return false;
         return true;
-      });
+      }).map(q => ({ ...q, is_new: true }));
     } else {
-      const { data, error } = await this.supabase.rpc('get_exam_questions', {
-        p_tahap: tahap,
-        p_kategori: kategori,
-        p_sub_kategori: subKategori,
-        p_kesulitan: kesulitan,
-        p_tahun: tahun,
-        p_status_filter: statusFilter,
-        p_instansi: targetInstansi,
-        p_limit: 15
-      });
-      if (!error && data) questions = data;
+      const excludeIds = !this.user
+        ? (statusFilter === 'WRONG' ? this.getLocalWrongUuidList() : this.getLocalAnsweredUuidList())
+        : null;
+
+      if (!this.user && statusFilter === 'WRONG' && (!excludeIds || excludeIds.length === 0)) {
+        questions = [];
+      } else {
+        const { data, error } = await this.supabase.rpc('get_study_questions', {
+          p_tahap: tahap,
+          p_kategori: kategori,
+          p_sub_kategori: subKategori,
+          p_kesulitan: kesulitan,
+          p_tahun: tahun,
+          p_status_filter: statusFilter,
+          p_instansi: targetInstansi,
+          p_exclude_ids: (excludeIds && excludeIds.length > 0) ? excludeIds : null,
+          p_limit: 20
+        });
+        if (!error && Array.isArray(data)) questions = data;
+      }
     }
 
+    const modeBadge = statusFilter === 'UNANSWERED'
+      ? 'Hanya Soal Baru / Belum Dikerjakan'
+      : statusFilter === 'WRONG'
+        ? 'Ulangi Soal Pernah Salah'
+        : 'Seluruh Soal di Kelompok Ini';
+
+    const headerHtml = `
+      <div class="bg-slate-900 text-white p-5 rounded-2xl mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <button onclick="App.loadDrillGroups()" class="text-xs font-semibold text-indigo-300 hover:text-white mb-1 inline-block">
+            &larr; Kembali ke Katalog Kelompok Bank Soal
+          </button>
+          <h2 class="text-lg font-extrabold">${this.escapeHtml(kategori)} — ${this.escapeHtml(subKategori)}</h2>
+          <p class="text-xs text-slate-300 mt-0.5">${this.escapeHtml(modeBadge)} &bull; ${questions.length} soal ditampilkan</p>
+        </div>
+        <div class="flex gap-2">
+          <button data-t="${this.escapeHtml(tahap)}" data-k="${this.escapeHtml(kategori)}" data-s="${this.escapeHtml(subKategori)}"
+            onclick="App.openDeck(this.dataset.t, this.dataset.k, this.dataset.s, 'UNANSWERED')"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold ${statusFilter === 'UNANSWERED' ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300'}">
+            Belum Dikerjakan
+          </button>
+          <button data-t="${this.escapeHtml(tahap)}" data-k="${this.escapeHtml(kategori)}" data-s="${this.escapeHtml(subKategori)}"
+            onclick="App.openDeck(this.dataset.t, this.dataset.k, this.dataset.s, 'ALL')"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold ${statusFilter === 'ALL' ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300'}">
+            Review Semua
+          </button>
+        </div>
+      </div>
+    `;
+
     if (questions.length === 0) {
-      container.innerHTML = `
-        <div class="bg-white p-8 rounded-2xl border border-slate-200 text-center">
-          <p class="text-sm font-semibold text-slate-700">Tidak ditemukan soal dengan kombinasi filter tersebut.</p>
-          <p class="text-xs text-slate-500 mt-1">Coba ubah filter Status menjadi "Semua Status" atau pilih kategori lain.</p>
+      container.innerHTML = headerHtml + `
+        <div class="bg-white p-10 rounded-2xl border border-slate-200 text-center space-y-3">
+          <div class="text-2xl">&#10004;</div>
+          <p class="text-base font-extrabold text-slate-900">
+            ${statusFilter === 'UNANSWERED' ? 'Semua soal di kelompok ini sudah pernah kamu kerjakan!' : 'Tidak ada soal pada filter ini.'}
+          </p>
+          <p class="text-xs text-slate-500 max-w-md mx-auto">
+            Saat crawler harian menambahkan soal baru ke kelompok ini, soal tersebut akan otomatis muncul di sini dengan label <strong>BARU</strong>.
+          </p>
+          <div class="flex justify-center gap-2 pt-2">
+            <button onclick="App.loadDrillGroups()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">
+              &larr; Pilih Kelompok Lain
+            </button>
+            <button data-t="${this.escapeHtml(tahap)}" data-k="${this.escapeHtml(kategori)}" data-s="${this.escapeHtml(subKategori)}"
+              onclick="App.openDeck(this.dataset.t, this.dataset.k, this.dataset.s, 'ALL')"
+              class="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50">
+              Review Semua Soal
+            </button>
+          </div>
         </div>
       `;
       return;
     }
 
-    container.innerHTML = questions.map((q, idx) => `
+    container.innerHTML = headerHtml + questions.map((q, idx) => `
       <div class="bg-white p-6 rounded-2xl border border-slate-200 mb-4 shadow-sm" id="drill-card-${q.id}">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700">${this.escapeHtml(q.kategori)}</span>
+            ${q.is_new ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">BARU</span>` : ''}
             <span class="text-xs font-medium text-slate-500">${this.escapeHtml(q.sub_kategori)} &bull; ${this.escapeHtml(q.kesulitan)} &bull; ${q.tahun_edisi}</span>
             ${q.target_instansi ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800">Khusus ${this.escapeHtml(q.target_instansi)}</span>` : ''}
           </div>
@@ -1012,6 +1256,10 @@ const App = {
         p_tahap: q.tahap || 'SKD'
       });
       res = data?.results?.[0];
+      // Hybrid sync: jika tamu di Live Cloud belum login, catat progres & status selesai di localStorage
+      if (res && !this.user) {
+        this.recordLocalQuestionAttempt(q, res);
+      }
     }
 
     if (!res) return;
@@ -1386,6 +1634,14 @@ const App = {
         return;
       }
       result = data;
+      // Hybrid sync: jika tamu di Live Cloud belum login, simpan hasil simulasi & riwayat soal ke localStorage
+      if (!this.user && result) {
+        (result.results || []).forEach((r) => {
+          const q = this.exam.questions.find(item => item.id === r.question_id);
+          if (q) this.recordLocalQuestionAttempt(q, { skor: r.skor, is_correct: r.is_correct });
+        });
+        this.recordLocalSession(result, durasiDetik);
+      }
     }
 
     result.durasi_detik = durasiDetik;

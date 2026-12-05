@@ -95,11 +95,19 @@ assert.equal(App.sanitizeImageUrl('data:image/svg+xml;utf8,<svg onload=alert(1)>
 assert.equal(App.sanitizeImageUrl('data:image/svg+xml;utf8,<svg><script>alert(1)</script></svg>'), '', 'SVG berisi script wajib diblokir');
 assert.ok(App.sanitizeImageUrl(figural.gambar_url).startsWith('data:image/svg+xml'), 'SVG figural bersih harus lolos');
 
-// 6. Verifikasi proteksi keamanan di SQL Schema & GAS
+// 6. Verifikasi proteksi keamanan di SQL Schema, GAS (Strict Append-Only), & Crawler (2-Source Dedup)
 const schemaSql = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
 assert.ok(schemaSql.includes('REVOKE ALL ON public.questions FROM anon, authenticated'), 'questions wajib di-REVOKE dari anon/authenticated');
 assert.ok(schemaSql.includes('v_seen_ids'), 'submit_exam wajib memproteksi duplikat question_id');
 assert.ok(schemaSql.includes('TO authenticated'), 'question_reports INSERT wajib dibatasi ke authenticated');
+assert.ok(schemaSql.includes('get_question_groups') && schemaSql.includes('get_study_questions'), 'RPC katalog kelompok & soal belum dikerjakan wajib ada');
+
+const gasCode = fs.readFileSync(path.join(rootDir, 'gas/SyncToSupabase.gs'), 'utf8');
+assert.ok(gasCode.includes('resolution=ignore-duplicates'), 'GAS sync wajib strict append-only (ignore-duplicates)');
+assert.ok(!gasCode.includes('resolution=merge-duplicates'), 'GAS sync tidak boleh me-replace soal lama');
+
+const crawlerCode = fs.readFileSync(path.join(rootDir, 'crawler/main.py'), 'utf8');
+assert.ok(crawlerCode.includes('fetch_existing_from_staging_sheet'), 'Crawler wajib cek redundansi ke Staging_Review sekaligus Supabase');
 
 for (const rel of [
   'supabase/schema.sql',

@@ -151,7 +151,8 @@ function syncApprovedToSupabase() {
         headers: {
           apikey: creds.key,
           Authorization: `Bearer ${creds.key}`,
-          Prefer: 'resolution=merge-duplicates,return=minimal'
+          // STRICT APPEND-ONLY: tambah soal baru tanpa pernah menimpa (replace) soal lama di database
+          Prefer: 'resolution=ignore-duplicates,return=minimal'
         },
         payload: JSON.stringify(chunkPayloads),
         muteHttpExceptions: true

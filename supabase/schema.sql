@@ -597,3 +597,160 @@ $$;
 -- Batasi RPC khusus profil & dashboard pribadi hanya untuk user yang sudah login
 REVOKE EXECUTE ON FUNCTION public.get_user_dashboard() FROM anon;
 REVOKE EXECUTE ON FUNCTION public.upsert_user_profile(TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN) FROM anon;
+
+-- 4F. Ambil soal untuk Mode Belajar dengan dukungan p_exclude_ids (tamu) & badge soal baru (7 hari terakhir)
+CREATE OR REPLACE FUNCTION public.get_study_questions(
+    p_tahap tahap_enum DEFAULT NULL,
+    p_kategori TEXT DEFAULT NULL,
+    p_sub_kategori TEXT DEFAULT NULL,
+    p_kesulitan kesulitan_enum DEFAULT NULL,
+    p_tahun INT DEFAULT NULL,
+    p_package_id UUID DEFAULT NULL,
+    p_status_filter TEXT DEFAULT 'UNANSWERED',
+    p_limit INT DEFAULT 20,
+    p_instansi TEXT DEFAULT NULL,
+    p_exclude_ids UUID[] DEFAULT NULL
+)
+RETURNS TABLE (
+    id UUID,
+    tahap tahap_enum,
+    kategori TEXT,
+    sub_kategori TEXT,
+    kesulitan kesulitan_enum,
+    tahun_edisi INT,
+    target_instansi TEXT,
+    pertanyaan TEXT,
+    gambar_url TEXT,
+    opsi_json JSONB,
+    is_new BOOLEAN
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_user_id UUID := auth.uid();
+BEGIN
+    RETURN QUERY
+    SELECT
+        q.id, q.tahap, q.kategori, q.sub_kategori, q.kesulitan,
+        q.tahun_edisi, q.target_instansi, q.pertanyaan, q.gambar_url, q.opsi_json,
+        (q.created_at >= NOW() - INTERVAL '7 days') AS is_new
+    FROM public.questions q
+    WHERE q.is_active = TRUE
+      AND (p_tahap IS NULL OR q.tahap = p_tahap)
+      AND (p_kategori IS NULL OR q.kategori = p_kategori)
+      AND (p_sub_kategori IS NULL OR q.sub_kategori = p_sub_kategori)
+      AND (p_kesulitan IS NULL OR q.kesulitan = p_kesulitan)
+      AND (p_tahun IS NULL OR q.tahun_edisi = p_tahun)
+      AND (p_package_id IS NULL OR q.package_id = p_package_id)
+      AND (p_instansi IS NULL OR q.target_instansi IS NULL OR LOWER(q.target_instansi) = LOWER(p_instansi))
+      AND (
+          p_status_filter = 'ALL'
+          OR (
+              p_status_filter = 'UNANSWERED'
+              AND (p_exclude_ids IS NULL OR NOT (q.id = ANY(p_exclude_ids)))
+              AND (
+                  v_user_id IS NULL
+                  OR NOT EXISTS (
+                      SELECT 1 FROM public.user_question_history h
+                      WHERE h.user_id = v_user_id AND h.question_id = q.id
+                  )
+              )
+          )
+          OR (
+              p_status_filter = 'WRONG'
+              AND (
+                  (v_user_id IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM public.user_question_history h
+                      WHERE h.user_id = v_user_id AND h.question_id = q.id AND h.is_correct = FALSE
+                  ))
+                  OR (v_user_id IS NULL AND p_exclude_ids IS NOT NULL AND q.id = ANY(p_exclude_ids))
+              )
+          )
+      )
+    ORDER BY
+        CASE WHEN q.tahap = 'SKD' THEN
+            CASE q.kategori WHEN 'TWK' THEN 1 WHEN 'TIU' THEN 2 WHEN 'TKP' THEN 3 ELSE 4 END
+        ELSE 1 END,
+        (q.created_at >= NOW() - INTERVAL '7 days') DESC,
+        q.created_at DESC,
+        RANDOM()
+    LIMIT LEAST(GREATEST(p_limit, 1), 150);
+END;
+$$;
+
+-- 4G. Ambil katalog bank soal terkelompok per kategori + sub_kategori (beserta jumlah belum dikerjakan & soal baru)
+CREATE OR REPLACE FUNCTION public.get_question_groups(
+    p_tahap tahap_enum DEFAULT 'SKD',
+    p_kategori TEXT DEFAULT NULL,
+    p_kesulitan kesulitan_enum DEFAULT NULL,
+    p_tahun INT DEFAULT NULL,
+    p_instansi TEXT DEFAULT NULL,
+    p_exclude_ids UUID[] DEFAULT NULL
+)
+RETURNS TABLE (
+    tahap tahap_enum,
+    kategori TEXT,
+    sub_kategori TEXT,
+    total_soal BIGINT,
+    unanswered_count BIGINT,
+    new_unanswered_count BIGINT,
+    wrong_count BIGINT
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_user_id UUID := auth.uid();
+BEGIN
+    RETURN QUERY
+    WITH scoped AS (
+        SELECT
+            q.id,
+            q.tahap,
+            q.kategori,
+            q.sub_kategori,
+            (q.created_at >= NOW() - INTERVAL '7 days') AS is_new,
+            CASE
+                WHEN v_user_id IS NOT NULL THEN EXISTS (
+                    SELECT 1 FROM public.user_question_history h
+                    WHERE h.user_id = v_user_id AND h.question_id = q.id
+                )
+                WHEN p_exclude_ids IS NOT NULL THEN (q.id = ANY(p_exclude_ids))
+                ELSE FALSE
+            END AS is_done,
+            CASE
+                WHEN v_user_id IS NOT NULL THEN EXISTS (
+                    SELECT 1 FROM public.user_question_history h
+                    WHERE h.user_id = v_user_id AND h.question_id = q.id AND h.is_correct = FALSE
+                )
+                ELSE FALSE
+            END AS is_wrong
+        FROM public.questions q
+        WHERE q.is_active = TRUE
+          AND (p_tahap IS NULL OR q.tahap = p_tahap)
+          AND (p_kategori IS NULL OR q.kategori = p_kategori)
+          AND (p_kesulitan IS NULL OR q.kesulitan = p_kesulitan)
+          AND (p_tahun IS NULL OR q.tahun_edisi = p_tahun)
+          AND (p_instansi IS NULL OR q.target_instansi IS NULL OR LOWER(q.target_instansi) = LOWER(p_instansi))
+    )
+    SELECT
+        s.tahap,
+        s.kategori,
+        s.sub_kategori,
+        COUNT(*) AS total_soal,
+        COUNT(*) FILTER (WHERE NOT s.is_done) AS unanswered_count,
+        COUNT(*) FILTER (WHERE NOT s.is_done AND s.is_new) AS new_unanswered_count,
+        COUNT(*) FILTER (WHERE s.is_wrong) AS wrong_count
+    FROM scoped s
+    GROUP BY s.tahap, s.kategori, s.sub_kategori
+    ORDER BY
+        CASE WHEN s.tahap = 'SKD' THEN
+            CASE s.kategori WHEN 'TWK' THEN 1 WHEN 'TIU' THEN 2 WHEN 'TKP' THEN 3 ELSE 4 END
+        ELSE 1 END,
+        s.kategori ASC,
+        s.sub_kategori ASC;
+END;
+$$;
