@@ -1,0 +1,18 @@
+{
+  "https://www.kompas.com/skola/read/2024/10/01/190000869/10-latihan-soal-dan-jawaban-tiu-cpns-2024-materi-penalaran-logika": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "69411e2a91e9e48388d49a5698c8f6eefdbb3594f1209a0cc28fe65c20caf7bf",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-05T19:11:43.887683+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/30/190000169/latihan-soal-dan-jawaban-tiu-cpns-2024-materi-penalaran-logika": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "4f4f55e1403591bf50ea535b289422f3e3571777cf5c69a1b796e2ef0cd85969",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-05T19:11:46.359281+00:00"
+  }
+}
