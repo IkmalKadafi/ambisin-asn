@@ -1,0 +1,1524 @@
+// ============================================================================
+// AMBISINASN - Production Frontend LMS Engine
+// Mengimplementasikan seluruh spesifikasi PRD:
+// - Profil & Formasi Rule Knowledge Dinamis (deteksi perubahan formasi per nama)
+// - Passing Grade Dinamis (KepmenPANRB 674/2026: Umum, Cumlaude, Disabilitas, Papua)
+// - Durasi Khusus Disabilitas Sensorik Netra (130m SKD / 120m SKB)
+// - Mode Belajar 6 Filter (Tahap, Kategori, Sub-Kategori, Kesulitan, Tahun, Status)
+// - Mode Simulasi CAT BKN (Keyboard Shortcut A-E/R/Panah, Auto-Save, Pace Monitor)
+// - Dashboard Analitik (Rata-rata TKP 1-5, SVG Trend Chart, Weakness Detector, Kalkulator 40:60)
+// ============================================================================
+
+const App = {
+  supabase: null,
+  user: null,
+  profile: null,
+  isDemo: true,
+  currentView: 'dashboard',
+  _keyHandlerBound: false,
+
+  exam: {
+    active: false,
+    packageId: null,
+    tahap: 'SKD',
+    questions: [],
+    answers: {},
+    doubtful: {},
+    currentIndex: 0,
+    remainingSec: 0,
+    timerId: null,
+    startedAt: null,
+    result: null
+  },
+
+  async init() {
+    const cfg = window.APP_CONFIG || {};
+    if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && window.supabase) {
+      this.supabase = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+      this.isDemo = false;
+      const badge = document.getElementById('mode-badge');
+      if (badge) {
+        badge.textContent = 'Live Cloud';
+        badge.className = 'ml-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+      }
+
+      const { data: { session } } = await this.supabase.auth.getSession();
+      this.user = session?.user || null;
+
+      this.supabase.auth.onAuthStateChange((_event, session) => {
+        this.user = session?.user || null;
+        this.renderAuth();
+        if (this.currentView === 'dashboard') this.renderDashboard();
+      });
+    }
+
+    this.bindKeyboardShortcuts();
+    this.loadProfile();
+    this.renderAuth();
+    this.navigate('dashboard');
+
+    if (!this.profile) {
+      this.openProfileModal(true);
+    }
+  },
+
+  escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str ?? '';
+    return div.innerHTML;
+  },
+
+  toast(message, type = 'info') {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const colors = {
+      info: 'bg-slate-900 text-white',
+      success: 'bg-emerald-600 text-white',
+      warn: 'bg-amber-500 text-slate-950'
+    };
+    const el = document.createElement('div');
+    el.className = `fade-in px-4 py-3 rounded-xl shadow-lg text-xs font-semibold ${colors[type] || colors.info}`;
+    el.textContent = message;
+    container.appendChild(el);
+    setTimeout(() => el.remove(), 3800);
+  },
+
+  bindKeyboardShortcuts() {
+    if (this._keyHandlerBound) return;
+    this._keyHandlerBound = true;
+    window.addEventListener('keydown', (e) => {
+      if (!this.exam.active || this.currentView !== 'cat') return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+
+      const key = e.key.toLowerCase();
+      const currQ = this.exam.questions[this.exam.currentIndex];
+      if (!currQ) return;
+
+      if (['a', 'b', 'c', 'd', 'e'].includes(key)) {
+        e.preventDefault();
+        this.selectCatAnswer(currQ.id, key);
+      } else if (key === 'r') {
+        e.preventDefault();
+        this.toggleDoubtful(currQ.id);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        this.jumpCat(this.exam.currentIndex + 1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        this.jumpCat(this.exam.currentIndex - 1);
+      }
+    });
+  },
+
+  // ==========================================================================
+  // PROFIL & RULE KNOWLEDGE ENGINE (JABATAN + INSTANSI + JALUR FORMASI)
+  // ==========================================================================
+  resolveFormasiRule(jabatan, instansi, tipeInstansi, isNetra = false) {
+    const rules = window.FORMASI_RULES_LOCAL || [];
+    const normInst = (instansi || '').trim().toLowerCase();
+
+    const match =
+      rules.find(r => r.jabatan === jabatan && r.instansi_scope.toLowerCase() === normInst) ||
+      rules.find(r => r.jabatan === jabatan && r.instansi_scope === tipeInstansi) ||
+      rules.find(r => r.jabatan === jabatan && r.instansi_scope === 'ALL');
+
+    const durasiSkd = isNetra ? 130 : 100;
+    const durasiSkb = isNetra ? 120 : 90;
+
+    if (match) {
+      return {
+        ...match,
+        durasi_skd_menit: durasiSkd,
+        durasi_skb_menit: durasiSkb
+      };
+    }
+
+    return {
+      rumpun_skb: jabatan,
+      jumlah_soal_skb: 100,
+      ada_skb_tambahan: tipeInstansi === 'PUSAT',
+      bobot_cat_persen: tipeInstansi === 'PUSAT' ? 50 : 60,
+      durasi_skd_menit: durasiSkd,
+      durasi_skb_menit: durasiSkb,
+      catatan_skema: `SKB CAT BKN rumpun ${jabatan} (${tipeInstansi === 'PUSAT' ? 'Instansi Pusat: CAT min 50% + Non-CAT maks 50%' : 'Instansi Daerah: CAT min 60% + Non-CAT maks 40%'}).`
+    };
+  },
+
+  getPassingGradeConfig(jenisFormasi = 'Umum') {
+    if (jenisFormasi === 'Cumlaude') {
+      return {
+        mode: 'KUMULATIF_TIU',
+        minTotal: 311,
+        minTiu: 85,
+        label: 'Cumlaude/Diaspora: Kumulatif ≥ 311 & TIU ≥ 85'
+      };
+    }
+    if (jenisFormasi === 'Disabilitas' || jenisFormasi === 'Putra/Putri Papua') {
+      return {
+        mode: 'KUMULATIF_TIU',
+        minTotal: 286,
+        minTiu: 60,
+        label: `${jenisFormasi}: Kumulatif ≥ 286 & TIU ≥ 60`
+      };
+    }
+    return {
+      mode: 'PER_SUBTES',
+      minTwk: 65,
+      minTiu: 80,
+      minTkp: 166,
+      minTotal: 311,
+      label: 'Umum: TWK ≥ 65 | TIU ≥ 80 | TKP ≥ 166 (Total ≥ 311)'
+    };
+  },
+
+  evaluatePassingGrade(twk, tiu, tkp, jenisFormasi = 'Umum') {
+    const cfg = this.getPassingGradeConfig(jenisFormasi);
+    const total = twk + tiu + tkp;
+    if (cfg.mode === 'KUMULATIF_TIU') {
+      return total >= cfg.minTotal && tiu >= cfg.minTiu;
+    }
+    return twk >= cfg.minTwk && tiu >= cfg.minTiu && tkp >= cfg.minTkp;
+  },
+
+  loadProfile() {
+    try {
+      const raw = localStorage.getItem('cpns_user_profile');
+      if (raw) this.profile = JSON.parse(raw);
+    } catch (_e) {
+      this.profile = null;
+    }
+  },
+
+  openProfileModal(isFirstTime = false) {
+    const p = this.profile || {
+      nama: '',
+      jabatan: 'Pranata Komputer',
+      instansi: 'Kementerian Komdigi',
+      tipe_instansi: 'PUSAT',
+      jenis_formasi: 'Umum',
+      is_disabilitas_netra: false
+    };
+
+    document.getElementById('profile-modal')?.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'profile-modal';
+    modal.className = 'fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4';
+    modal.innerHTML = `
+      <div class="fade-in bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-extrabold text-slate-900">${isFirstTime ? 'Selamat Datang! Atur Profil & Formasi' : 'Profil & Target Formasi CPNS'}</h2>
+            <p class="text-xs text-slate-500 mt-1">
+              Masuk dengan nama sama namun mengganti Jabatan/Instansi akan otomatis memperbarui Skema Belajar, Passing Grade, & Bank Soal SKB kamu.
+            </p>
+          </div>
+        </div>
+
+        <form onsubmit="App.saveProfile(event)" class="space-y-3.5 mt-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap</label>
+            <input id="p-nama" type="text" required value="${this.escapeHtml(p.nama)}" placeholder="Contoh: Ikmal Kadafi"
+              class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Jabatan / Rumpun Formasi</label>
+              <select id="p-jabatan" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                ${['Pranata Komputer', 'Analis Kebijakan', 'Auditor', 'Tenaga Kesehatan', 'Guru / Pendidik', 'Analis Hukum'].map(j =>
+                  `<option value="${j}" ${p.jabatan === j ? 'selected' : ''}>${j}</option>`
+                ).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Tipe Instansi</label>
+              <select id="p-tipe" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="PUSAT" ${p.tipe_instansi === 'PUSAT' ? 'selected' : ''}>Instansi Pusat (Kementerian/Lembaga)</option>
+                <option value="DAERAH" ${p.tipe_instansi === 'DAERAH' ? 'selected' : ''}>Instansi Daerah (Pemprov/Pemkab/Pemkot)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Instansi Tujuan</label>
+              <input id="p-instansi" list="instansi-list" type="text" required value="${this.escapeHtml(p.instansi)}"
+                placeholder="Ketik atau pilih instansi..."
+                class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <datalist id="instansi-list">
+                <option value="Kementerian Komdigi"></option>
+                <option value="Kementerian Keuangan"></option>
+                <option value="Badan Kepegawaian Negara (BKN)"></option>
+                <option value="Bappenas"></option>
+                <option value="Pemprov DKI Jakarta"></option>
+                <option value="Inspektorat Daerah"></option>
+              </datalist>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Jalur Seleksi Formasi</label>
+              <select id="p-jenis" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="Umum" ${p.jenis_formasi === 'Umum' ? 'selected' : ''}>Kebutuhan Umum</option>
+                <option value="Cumlaude" ${p.jenis_formasi === 'Cumlaude' ? 'selected' : ''}>Putra/Putri Lulusan Terbaik (Cumlaude)</option>
+                <option value="Disabilitas" ${p.jenis_formasi === 'Disabilitas' ? 'selected' : ''}>Penyandang Disabilitas</option>
+                <option value="Putra/Putri Papua" ${p.jenis_formasi === 'Putra/Putri Papua' ? 'selected' : ''}>Putra/Putri Papua</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+            <input id="p-netra" type="checkbox" ${p.is_disabilitas_netra ? 'checked' : ''} class="rounded text-indigo-600" />
+            <span class="text-xs text-slate-700">
+              <strong>Afirmasi Durasi Disabilitas Sensorik Netra</strong> (Waktu ujian SKD menjadi 130 menit & SKB 120 menit)
+            </span>
+          </label>
+
+          <div class="flex justify-end gap-2 pt-2">
+            ${!isFirstTime ? `<button type="button" onclick="document.getElementById('profile-modal').remove()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Batal</button>` : ''}
+            <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 shadow-sm">
+              Simpan & Terapkan Skema Belajar
+            </button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  },
+
+  async saveProfile(e) {
+    e.preventDefault();
+    const nama = document.getElementById('p-nama').value.trim();
+    const jabatan = document.getElementById('p-jabatan').value;
+    const tipeInstansi = document.getElementById('p-tipe').value;
+    const instansi = document.getElementById('p-instansi').value.trim();
+    const jenisFormasi = document.getElementById('p-jenis').value;
+    const isNetra = !!document.getElementById('p-netra').checked;
+
+    const prev = this.profile;
+    const isSameUserFormasiChanged = prev &&
+      prev.nama.toLowerCase() === nama.toLowerCase() &&
+      (prev.jabatan !== jabatan || prev.instansi !== instansi || prev.jenis_formasi !== jenisFormasi || prev.tipe_instansi !== tipeInstansi);
+
+    let resolved = this.resolveFormasiRule(jabatan, instansi, tipeInstansi, isNetra);
+
+    if (!this.isDemo && this.user) {
+      const { data, error } = await this.supabase.rpc('upsert_user_profile', {
+        p_nama: nama,
+        p_jabatan: jabatan,
+        p_instansi: instansi,
+        p_tipe_instansi: tipeInstansi,
+        p_jenis_formasi: jenisFormasi,
+        p_is_disabilitas_netra: isNetra
+      });
+      if (!error && data) resolved = { ...resolved, ...data };
+    }
+
+    this.profile = {
+      nama,
+      jabatan,
+      instansi,
+      tipe_instansi: tipeInstansi,
+      jenis_formasi: jenisFormasi,
+      is_disabilitas_netra: isNetra,
+      rumpun_skb: resolved.rumpun_skb,
+      jumlah_soal_skb: resolved.jumlah_soal_skb,
+      ada_skb_tambahan: resolved.ada_skb_tambahan,
+      bobot_cat_persen: resolved.bobot_cat_persen,
+      durasi_skd_menit: resolved.durasi_skd_menit || (isNetra ? 130 : 100),
+      durasi_skb_menit: resolved.durasi_skb_menit || (isNetra ? 120 : 90),
+      catatan_skema: resolved.catatan_skema,
+      updated_at: new Date().toISOString()
+    };
+
+    // Simpan juga di registry multi-profil lokal berdasarkan nama lengkap
+    const registry = JSON.parse(localStorage.getItem('cpns_profile_registry') || '{}');
+    registry[nama.toLowerCase()] = this.profile;
+    localStorage.setItem('cpns_profile_registry', JSON.stringify(registry));
+    localStorage.setItem('cpns_user_profile', JSON.stringify(this.profile));
+
+    document.getElementById('profile-modal')?.remove();
+    this.renderAuth();
+    this.navigate(this.currentView);
+
+    if (isSameUserFormasiChanged) {
+      this.toast(`Formasi ${nama} diperbarui ke ${jabatan} (${instansi}). Skema & soal SKB otomatis disesuaikan!`, 'success');
+    } else {
+      this.toast(`Profil belajar aktif: ${nama} — ${jabatan}`, 'info');
+    }
+  },
+
+  renderAuth() {
+    const area = document.getElementById('auth-area');
+    if (!area) return;
+
+    const profileBtn = this.profile
+      ? `<button onclick="App.openProfileModal(false)" title="Klik untuk ganti formasi/instansi"
+          class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-semibold text-indigo-800 transition max-w-[230px] truncate">
+          ${this.escapeHtml(this.profile.nama)} &bull; ${this.escapeHtml(this.profile.jabatan)}
+         </button>`
+      : `<button onclick="App.openProfileModal(true)" class="px-3 py-1.5 rounded-xl bg-amber-100 text-xs font-semibold text-amber-900">
+          Atur Formasi
+         </button>`;
+
+    if (this.isDemo) {
+      area.innerHTML = profileBtn;
+      return;
+    }
+
+    if (this.user) {
+      area.innerHTML = `
+        ${profileBtn}
+        <button onclick="App.logout()" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+          Keluar
+        </button>
+      `;
+    } else {
+      area.innerHTML = `
+        ${profileBtn}
+        <button onclick="App.loginGoogle()" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700">
+          Login Google
+        </button>
+      `;
+    }
+  },
+
+  async loginGoogle() {
+    if (!this.supabase) return;
+    await this.supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin }
+    });
+  },
+
+  async logout() {
+    if (!this.supabase) return;
+    await this.supabase.auth.signOut();
+  },
+
+  navigate(view) {
+    if (this.exam.active && view !== 'cat') {
+      if (!confirm('Simulasi CAT sedang berjalan. Yakin ingin keluar dari ujian?')) return;
+      this.stopTimer();
+      this.exam.active = false;
+    }
+    this.currentView = view;
+
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      const active = btn.dataset.nav === view;
+      btn.className = active
+        ? 'nav-btn px-3.5 py-1.5 rounded-lg text-sm font-bold bg-white text-indigo-700 shadow-sm transition'
+        : 'nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 transition';
+    });
+
+    document.querySelectorAll('[data-nav-m]').forEach((btn) => {
+      const active = btn.dataset.navM === view;
+      btn.className = active
+        ? 'px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 font-bold'
+        : 'px-3 py-1.5 rounded-lg text-slate-600';
+    });
+
+    if (view === 'dashboard') this.renderDashboard();
+    else if (view === 'drill') this.renderDrill();
+    else if (view === 'cat') this.renderCatLobby();
+  },
+
+  // ==========================================================================
+  // 1. DASHBOARD, TREND CHART SVG, WEAKNESS DETECTOR & KALKULATOR 40:60
+  // ==========================================================================
+  getLocalAnalytics() {
+    const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
+    const sessions = JSON.parse(localStorage.getItem('cpns_demo_sessions') || '[]');
+    const entries = Object.values(qHist);
+
+    const totalAttempted = entries.length;
+    const totalCorrect = entries.filter(e => e.is_correct).length;
+    const tkpEntries = entries.filter(e => e.kategori === 'TKP');
+    const avgTkp = tkpEntries.length > 0
+      ? (tkpEntries.reduce((acc, c) => acc + (c.skor || 0), 0) / tkpEntries.length).toFixed(2)
+      : '0.00';
+
+    // Hitung akurasi per sub-kategori untuk Weakness Detector
+    const topicMap = {};
+    entries.forEach((e) => {
+      const key = `${e.tahap}|${e.kategori}|${e.sub_kategori}`;
+      if (!topicMap[key]) {
+        topicMap[key] = { tahap: e.tahap || 'SKD', kategori: e.kategori, sub_kategori: e.sub_kategori, total_soal: 0, correct: 0 };
+      }
+      topicMap[key].total_soal += 1;
+      if (e.is_correct) topicMap[key].correct += 1;
+    });
+
+    const weakTopics = Object.values(topicMap)
+      .map(t => ({ ...t, akurasi_persen: Math.round((t.correct / t.total_soal) * 100) }))
+      .sort((a, b) => a.akurasi_persen - b.akurasi_persen || b.total_soal - a.total_soal)
+      .slice(0, 5);
+
+    const skdSessions = sessions.filter(s => s.tahap !== 'SKB');
+    const skbSessions = sessions.filter(s => s.tahap === 'SKB');
+    const bestSkd = skdSessions.length > 0 ? Math.max(...skdSessions.map(s => s.skor_total)) : 400;
+    const bestSkb = skbSessions.length > 0 ? Math.max(...skbSessions.map(s => s.skor_skb || s.skor_total)) : 320;
+
+    return {
+      total_attempted: totalAttempted,
+      total_correct: totalCorrect,
+      avg_tkp_score: avgTkp,
+      best_skd_score: bestSkd,
+      best_skb_score: bestSkb,
+      recent_sessions: sessions,
+      weak_topics: weakTopics
+    };
+  },
+
+  buildTrendChartSvg(sessions, pgThreshold = 311) {
+    const skdList = (sessions || []).filter(s => (s.tahap || 'SKD') === 'SKD').slice(0, 8).reverse();
+    if (skdList.length === 0) {
+      return `<div class="h-40 flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
+        Selesaikan minimal 1 Simulasi CAT SKD untuk melihat grafik tren skor.
+      </div>`;
+    }
+
+    const w = 480, h = 150, padX = 36, padY = 20;
+    const maxY = 550;
+    const stepX = skdList.length > 1 ? (w - padX * 2) / (skdList.length - 1) : 0;
+    const toY = (val) => padY + (1 - Math.min(Math.max(val, 0), maxY) / maxY) * (h - padY * 2);
+    const pgY = toY(pgThreshold);
+
+    const pts = skdList.map((s, i) => ({
+      x: skdList.length === 1 ? w / 2 : padX + i * stepX,
+      y: toY(s.skor_total),
+      val: s.skor_total,
+      lolos: s.lolos_pg
+    }));
+
+    const polyline = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+
+    return `
+      <svg viewBox="0 0 ${w} ${h}" class="w-full h-40 overflow-visible">
+        <line x1="${padX}" y1="${pgY.toFixed(1)}" x2="${w - padX}" y2="${pgY.toFixed(1)}" stroke="#f43f5e" stroke-dasharray="4,4" stroke-width="1.5" />
+        <text x="${w - padX}" y="${(pgY - 5).toFixed(1)}" text-anchor="end" class="text-[10px] fill-rose-600 font-semibold">Batas PG (${pgThreshold})</text>
+        ${pts.length > 1 ? `<polyline fill="none" stroke="#4f46e5" stroke-width="2.5" points="${polyline}" />` : ''}
+        ${pts.map((p, idx) => `
+          <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5" fill="${p.lolos ? '#10b981' : '#4f46e5'}" stroke="#fff" stroke-width="1.5" />
+          <text x="${p.x.toFixed(1)}" y="${(p.y - 9).toFixed(1)}" text-anchor="middle" class="text-[10px] fill-slate-700 font-bold">${p.val}</text>
+          <text x="${p.x.toFixed(1)}" y="${h - 3}" text-anchor="middle" class="text-[9px] fill-slate-400">#${idx + 1}</text>
+        `).join('')}
+      </svg>
+    `;
+  },
+
+  async renderDashboard() {
+    const root = document.getElementById('app-root');
+    root.innerHTML = `<div class="text-sm text-slate-500 py-10 text-center">Memuat dashboard analitik...</div>`;
+
+    let stats = this.getLocalAnalytics();
+    if (!this.isDemo && this.user) {
+      const { data, error } = await this.supabase.rpc('get_user_dashboard');
+      if (!error && data?.authenticated) {
+        stats = {
+          ...stats,
+          ...data,
+          best_skd_score: data.best_skd_score || 400,
+          best_skb_score: data.best_skb_score || 320
+        };
+      }
+    }
+
+    const accuracy = stats.total_attempted > 0
+      ? Math.round((stats.total_correct / stats.total_attempted) * 100)
+      : 0;
+
+    const pgCfg = this.getPassingGradeConfig(this.profile?.jenis_formasi || 'Umum');
+    const maxSkbScore = (this.profile?.jumlah_soal_skb || 100) * 5;
+
+    root.innerHTML = `
+      <div class="fade-in space-y-6">
+        <!-- Hero Banner -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <div>
+            <h1 class="text-xl font-extrabold text-slate-900">Halo, ${this.escapeHtml(this.profile?.nama || 'Pejuang NIP')}!</h1>
+            <p class="text-sm text-slate-500 mt-0.5">${this.escapeHtml(pgCfg.label)}</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="App.navigate('drill')" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              Drill Materi
+            </button>
+            <button onclick="App.navigate('cat')" class="px-4 py-2 rounded-xl bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 shadow-sm">
+              Simulasi CAT BKN
+            </button>
+          </div>
+        </div>
+
+        <!-- Kartu Rule Knowledge Formasi Aktif -->
+        ${this.profile ? `
+          <div class="bg-gradient-to-r from-indigo-50 via-white to-violet-50 border border-indigo-200 p-5 rounded-2xl flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div class="space-y-1.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">Skema Formasi Aktif</span>
+                <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-600 text-white">
+                  ${this.escapeHtml(this.profile.jabatan)}
+                </span>
+                <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white border border-indigo-200 text-slate-700">
+                  ${this.escapeHtml(this.profile.instansi)} (${this.escapeHtml(this.profile.tipe_instansi)})
+                </span>
+                <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                  Jalur ${this.escapeHtml(this.profile.jenis_formasi)}${this.profile.is_disabilitas_netra ? ' • Netra (130m)' : ''}
+                </span>
+              </div>
+              <p class="text-xs text-slate-600 leading-relaxed">${this.escapeHtml(this.profile.catatan_skema)}</p>
+            </div>
+            <div class="flex shrink-0 gap-2">
+              <button onclick="App.openProfileModal(false)" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                Ganti Formasi
+              </button>
+              <button onclick="App.startSkbDrill()" class="px-3.5 py-2 rounded-xl bg-slate-900 text-xs font-semibold text-white hover:bg-slate-800">
+                Latih Soal SKB ${this.escapeHtml(this.profile.jabatan)} &rarr;
+              </button>
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- 4 KPI Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white p-5 rounded-2xl border border-slate-200">
+            <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Soal Dikerjakan</div>
+            <div class="text-3xl font-extrabold text-slate-900 mt-1.5">${stats.total_attempted}</div>
+          </div>
+          <div class="bg-white p-5 rounded-2xl border border-slate-200">
+            <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Benar / Optimal</div>
+            <div class="text-3xl font-extrabold text-emerald-600 mt-1.5">${stats.total_correct}</div>
+          </div>
+          <div class="bg-white p-5 rounded-2xl border border-slate-200">
+            <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Akurasi Total</div>
+            <div class="text-3xl font-extrabold text-indigo-600 mt-1.5">${accuracy}%</div>
+          </div>
+          <div class="bg-white p-5 rounded-2xl border border-slate-200">
+            <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Rata-rata TKP (1–5)</div>
+            <div class="text-3xl font-extrabold text-violet-600 mt-1.5">${Number(stats.avg_tkp_score || 0).toFixed(2)}</div>
+          </div>
+        </div>
+
+        <!-- Grafik Tren Skor + Weakness Detector -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white p-6 rounded-2xl border border-slate-200">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="font-bold text-slate-900">Grafik Tren Skor Simulasi SKD</h2>
+              <span class="text-xs text-slate-400">Maks 550</span>
+            </div>
+            ${this.buildTrendChartSvg(stats.recent_sessions, pgCfg.minTotal)}
+          </div>
+
+          <div class="bg-white p-6 rounded-2xl border border-slate-200">
+            <h2 class="font-bold text-slate-900 mb-3">Weakness Detector (Topik Terlemah)</h2>
+            ${stats.weak_topics.length === 0
+              ? `<p class="text-sm text-slate-500">Belum ada riwayat pengerjaan. Kerjakan soal di Mode Belajar atau Simulasi CAT untuk mendeteksi kelemahanmu.</p>`
+              : `<div class="space-y-2.5">
+                  ${stats.weak_topics.map(t => `
+                    <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100">
+                      <div>
+                        <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-700">${this.escapeHtml(t.kategori)}</span>
+                        <span class="text-sm font-semibold text-slate-800 ml-1.5">${this.escapeHtml(t.sub_kategori)}</span>
+                        <div class="text-xs text-slate-500 mt-0.5">${t.total_soal} soal &bull; Akurasi ${t.akurasi_persen}%</div>
+                      </div>
+                      <button onclick="App.startQuickDrill('${this.escapeHtml(t.tahap || 'SKD')}', '${this.escapeHtml(t.kategori)}', '${this.escapeHtml(t.sub_kategori)}')"
+                        class="px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-indigo-600 hover:bg-indigo-50">
+                        Latih Topik Ini
+                      </button>
+                    </div>
+                  `).join('')}
+                </div>`
+            }
+          </div>
+        </div>
+
+        <!-- Kalkulator Integrasi Nilai Akhir (40% SKD + 60% SKB) & Riwayat -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200">
+            <h2 class="font-bold text-slate-900">Kalkulator Integrasi Nilai Akhir CPNS (40% SKD + 60% SKB)</h2>
+            <p class="text-xs text-slate-500 mt-1 mb-4">
+              Mengikuti aturan penggabungan nilai nasional: <strong>SKD (40%) + SKB (60%)</strong>. Ingat: peserta juga wajib masuk kuota <strong>3× jumlah formasi</strong> untuk lanjut ke tahap SKB.
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Skor SKD (0–550)</label>
+                <input id="calc-skd" type="number" min="0" max="550" value="${stats.best_skd_score}" oninput="App.calcIntegrasi()"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">SKB CAT (0–${maxSkbScore})</label>
+                <input id="calc-skb-cat" type="number" min="0" max="${maxSkbScore}" value="${Math.min(stats.best_skb_score, maxSkbScore)}" oninput="App.calcIntegrasi()"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">SKB Non-CAT (0–100)</label>
+                <input id="calc-skb-non" type="number" min="0" max="100" value="80" ${this.profile?.ada_skb_tambahan ? '' : 'disabled'} oninput="App.calcIntegrasi()"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm disabled:bg-slate-100 disabled:text-slate-400" />
+              </div>
+              <div class="p-3 rounded-xl bg-indigo-600 text-white text-center shadow-sm">
+                <div class="text-[10px] font-bold uppercase tracking-wider opacity-90">Nilai Akhir (0–100)</div>
+                <div id="calc-result" class="text-2xl font-extrabold">-</div>
+              </div>
+            </div>
+            <div id="calc-detail" class="text-xs text-slate-500 mt-3"></div>
+          </div>
+
+          <!-- Riwayat Sesi Terakhir -->
+          <div class="bg-white p-6 rounded-2xl border border-slate-200">
+            <h2 class="font-bold text-slate-900 mb-3">Riwayat Simulasi Terakhir</h2>
+            ${stats.recent_sessions.length === 0
+              ? `<p class="text-sm text-slate-500">Belum ada sesi simulasi selesai.</p>`
+              : `<div class="space-y-2.5 max-h-52 overflow-y-auto pr-1">
+                  ${stats.recent_sessions.slice(0, 6).map(s => `
+                    <div class="flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50 text-xs">
+                      <div>
+                        <div class="font-bold text-slate-800">${this.escapeHtml(s.tahap || 'SKD')} &bull; Skor ${s.skor_total}</div>
+                        <div class="text-slate-500 mt-0.5">
+                          ${(s.tahap || 'SKD') === 'SKB'
+                            ? `SKB CAT: ${s.skor_skb || s.skor_total}`
+                            : `TWK ${s.skor_twk} | TIU ${s.skor_tiu} | TKP ${s.skor_tkp}`}
+                        </div>
+                      </div>
+                      <span class="font-bold px-2 py-1 rounded-full ${s.lolos_pg ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">
+                        ${s.lolos_pg ? 'Lolos' : 'Belum'}
+                      </span>
+                    </div>
+                  `).join('')}
+                </div>`
+            }
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.calcIntegrasi();
+  },
+
+  calcIntegrasi() {
+    const skdRaw = Math.max(0, Number(document.getElementById('calc-skd')?.value || 0));
+    const skbCatRaw = Math.max(0, Number(document.getElementById('calc-skb-cat')?.value || 0));
+    const skbNonRaw = Math.max(0, Number(document.getElementById('calc-skb-non')?.value || 0));
+
+    const maxSkb = (this.profile?.jumlah_soal_skb || 100) * 5;
+    const hasTambahan = !!this.profile?.ada_skb_tambahan;
+    const bobotCat = hasTambahan ? ((this.profile?.bobot_cat_persen || 50) / 100) : 1.0;
+    const bobotNon = 1.0 - bobotCat;
+
+    const skd100 = Math.min((skdRaw / 550) * 100, 100);
+    const skbCat100 = Math.min((skbCatRaw / maxSkb) * 100, 100);
+    const skb100 = hasTambahan ? (skbCat100 * bobotCat + Math.min(skbNonRaw, 100) * bobotNon) : skbCat100;
+    const finalScore = (skd100 * 0.4) + (skb100 * 0.6);
+
+    const resEl = document.getElementById('calc-result');
+    const detEl = document.getElementById('calc-detail');
+    if (resEl) resEl.textContent = finalScore.toFixed(2);
+    if (detEl) {
+      detEl.textContent = `Rincian: Kontribusi SKD 40% = ${(skd100 * 0.4).toFixed(2)} | Kontribusi SKB 60% = ${(skb100 * 0.6).toFixed(2)} (Proporsi CAT ${Math.round(bobotCat * 100)}%${hasTambahan ? ` + Non-CAT ${Math.round(bobotNon * 100)}%` : ''})`;
+    }
+  },
+
+  // ==========================================================================
+  // 2. MODE BELAJAR (6 FILTER DINAMIS + BOBOT TKP + LAPOR SOAL)
+  // ==========================================================================
+  renderDrill() {
+    const root = document.getElementById('app-root');
+    root.innerHTML = `
+      <div class="fade-in space-y-6">
+        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h1 class="text-lg font-extrabold text-slate-900">Mode Belajar (Topic Drill)</h1>
+              <p class="text-xs text-slate-500">Pembahasan dan bobot nilai langsung muncul setiap kali kamu memilih opsi jawaban.</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+            <select id="f-tahap" onchange="App.syncDrillCategoryOptions()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="SKD" selected>Tahap: SKD</option>
+              <option value="SKB">Tahap: SKB Formasi</option>
+            </select>
+            <select id="f-kategori" onchange="App.syncDrillSubCategoryOptions()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm"></select>
+            <select id="f-subkategori" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="">Semua Sub-Kategori</option>
+            </select>
+            <select id="f-kesulitan" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="">Semua Kesulitan</option>
+              <option value="Mudah">Mudah</option>
+              <option value="Sedang">Sedang</option>
+              <option value="Sulit">Sulit</option>
+            </select>
+            <select id="f-tahun" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="">Semua Edisi</option>
+              <option value="2026">Edisi 2026</option>
+              <option value="2025">Edisi 2025</option>
+            </select>
+            <select id="f-status" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="ALL">Semua Status</option>
+              <option value="UNANSWERED">Belum Dikerjakan</option>
+              <option value="WRONG">Pernah Salah</option>
+            </select>
+          </div>
+
+          <div class="mt-3 flex justify-end">
+            <button onclick="App.loadDrillQuestions()" class="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">
+              Terapkan Filter & Muat Soal
+            </button>
+          </div>
+        </div>
+
+        <div id="drill-container"></div>
+      </div>
+    `;
+    this.syncDrillCategoryOptions();
+    this.loadDrillQuestions();
+  },
+
+  syncDrillCategoryOptions() {
+    const tahap = document.getElementById('f-tahap')?.value || 'SKD';
+    const katEl = document.getElementById('f-kategori');
+    if (!katEl) return;
+
+    if (tahap === 'SKD') {
+      katEl.innerHTML = `
+        <option value="">Semua Subtes SKD</option>
+        <option value="TWK">TWK (Wawasan Kebangsaan)</option>
+        <option value="TIU">TIU (Intelegensia Umum)</option>
+        <option value="TKP">TKP (Karakteristik Pribadi)</option>
+      `;
+    } else {
+      const userRumpun = this.profile?.rumpun_skb || 'Pranata Komputer';
+      const allRumpun = ['Pranata Komputer', 'Analis Kebijakan', 'Auditor', 'Tenaga Kesehatan', 'Guru / Pendidik', 'Analis Hukum'];
+      katEl.innerHTML = allRumpun.map(r =>
+        `<option value="${r}" ${r === userRumpun ? 'selected' : ''}>SKB: ${r}</option>`
+      ).join('');
+    }
+    this.syncDrillSubCategoryOptions();
+  },
+
+  syncDrillSubCategoryOptions() {
+    const tahap = document.getElementById('f-tahap')?.value || 'SKD';
+    const kategori = document.getElementById('f-kategori')?.value || '';
+    const subEl = document.getElementById('f-subkategori');
+    if (!subEl) return;
+
+    const bank = window.DEMO_QUESTIONS || [];
+    const subs = [...new Set(
+      bank
+        .filter(q => q.tahap === tahap && (!kategori || q.kategori === kategori))
+        .map(q => q.sub_kategori)
+    )];
+
+    subEl.innerHTML = `<option value="">Semua Sub-Kategori</option>` +
+      subs.map(s => `<option value="${this.escapeHtml(s)}">${this.escapeHtml(s)}</option>`).join('');
+  },
+
+  startQuickDrill(tahap, kategori, subKategori) {
+    this.navigate('drill');
+    setTimeout(() => {
+      const tEl = document.getElementById('f-tahap');
+      if (tEl) tEl.value = tahap || 'SKD';
+      this.syncDrillCategoryOptions();
+      const kEl = document.getElementById('f-kategori');
+      if (kEl) kEl.value = kategori;
+      this.syncDrillSubCategoryOptions();
+      const sEl = document.getElementById('f-subkategori');
+      if (sEl) sEl.value = subKategori;
+      this.loadDrillQuestions();
+    }, 40);
+  },
+
+  startSkbDrill() {
+    this.navigate('drill');
+    setTimeout(() => {
+      const tEl = document.getElementById('f-tahap');
+      if (tEl) tEl.value = 'SKB';
+      this.syncDrillCategoryOptions();
+      this.loadDrillQuestions();
+    }, 40);
+  },
+
+  async loadDrillQuestions() {
+    const container = document.getElementById('drill-container');
+    if (!container) return;
+    container.innerHTML = `<div class="text-sm text-slate-500 text-center py-8">Memuat soal latihan...</div>`;
+
+    const tahap = document.getElementById('f-tahap')?.value || null;
+    let kategori = document.getElementById('f-kategori')?.value || null;
+    const subKategori = document.getElementById('f-subkategori')?.value || null;
+    const kesulitan = document.getElementById('f-kesulitan')?.value || null;
+    const tahunVal = document.getElementById('f-tahun')?.value;
+    const tahun = tahunVal ? parseInt(tahunVal, 10) : null;
+    const statusFilter = document.getElementById('f-status')?.value || 'ALL';
+
+    const targetInstansi = (tahap === 'SKB' && this.profile) ? this.profile.instansi : null;
+    if (tahap === 'SKB' && !kategori && this.profile?.rumpun_skb) {
+      kategori = this.profile.rumpun_skb;
+    }
+
+    let questions = [];
+    if (this.isDemo) {
+      const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
+      questions = (window.DEMO_QUESTIONS || []).filter((q) => {
+        if (tahap && q.tahap !== tahap) return false;
+        if (kategori && q.kategori !== kategori) return false;
+        if (subKategori && q.sub_kategori !== subKategori) return false;
+        if (kesulitan && q.kesulitan !== kesulitan) return false;
+        if (tahun && q.tahun_edisi !== tahun) return false;
+        if (targetInstansi && q.target_instansi && q.target_instansi.toLowerCase() !== targetInstansi.toLowerCase()) return false;
+        if (statusFilter === 'UNANSWERED' && qHist[q.id]) return false;
+        if (statusFilter === 'WRONG' && (!qHist[q.id] || qHist[q.id].is_correct)) return false;
+        return true;
+      });
+    } else {
+      const { data, error } = await this.supabase.rpc('get_exam_questions', {
+        p_tahap: tahap,
+        p_kategori: kategori,
+        p_sub_kategori: subKategori,
+        p_kesulitan: kesulitan,
+        p_tahun: tahun,
+        p_status_filter: statusFilter,
+        p_instansi: targetInstansi,
+        p_limit: 15
+      });
+      if (!error && data) questions = data;
+    }
+
+    if (questions.length === 0) {
+      container.innerHTML = `
+        <div class="bg-white p-8 rounded-2xl border border-slate-200 text-center">
+          <p class="text-sm font-semibold text-slate-700">Tidak ditemukan soal dengan kombinasi filter tersebut.</p>
+          <p class="text-xs text-slate-500 mt-1">Coba ubah filter Status menjadi "Semua Status" atau pilih kategori lain.</p>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = questions.map((q, idx) => `
+      <div class="bg-white p-6 rounded-2xl border border-slate-200 mb-4 shadow-sm" id="drill-card-${q.id}">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-700">${this.escapeHtml(q.kategori)}</span>
+            <span class="text-xs font-medium text-slate-500">${this.escapeHtml(q.sub_kategori)} &bull; ${this.escapeHtml(q.kesulitan)} &bull; ${q.tahun_edisi}</span>
+            ${q.target_instansi ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800">Khusus ${this.escapeHtml(q.target_instansi)}</span>` : ''}
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="text-xs text-slate-400">Soal #${idx + 1}</span>
+            <button onclick="App.reportQuestion('${q.id}')" class="text-xs text-slate-400 hover:text-rose-600 underline">Lapor</button>
+          </div>
+        </div>
+
+        <p class="text-slate-900 font-medium leading-relaxed mb-4">${this.escapeHtml(q.pertanyaan)}</p>
+        ${q.gambar_url ? `<img src="${this.escapeHtml(q.gambar_url)}" alt="Ilustrasi soal" class="max-h-60 rounded-xl border border-slate-200 mb-4 p-2 bg-slate-50" />` : ''}
+
+        <div class="space-y-2">
+          ${q.opsi_json.map((opt) => `
+            <button onclick="App.answerDrill('${q.id}', '${opt.id}')"
+              class="drill-opt-${q.id} w-full text-left px-4 py-2.5 rounded-xl border border-slate-200 text-sm hover:bg-slate-50 transition flex items-center justify-between gap-3"
+              data-opt="${opt.id}">
+              <div class="flex gap-3">
+                <span class="font-bold uppercase text-slate-500">${this.escapeHtml(opt.id)}.</span>
+                <span>${this.escapeHtml(opt.text)}</span>
+              </div>
+              <span class="drill-weight-${q.id}-${opt.id} hidden text-xs font-bold px-2 py-0.5 rounded"></span>
+            </button>
+          `).join('')}
+        </div>
+
+        <div id="drill-feedback-${q.id}" class="hidden mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm"></div>
+      </div>
+    `).join('');
+
+    this._drillCache = Object.fromEntries(questions.map(q => [q.id, q]));
+  },
+
+  async answerDrill(questionId, selectedId) {
+    const q = this._drillCache?.[questionId];
+    if (!q) return;
+
+    let res;
+    if (this.isDemo) {
+      const k = q._demo_kunci;
+      const skor = q.kategori === 'TKP' ? Number(k[selectedId] || 0) : (k.kunci === selectedId ? 5 : 0);
+      res = {
+        skor,
+        is_correct: q.kategori === 'TKP' ? skor >= 4 : skor === 5,
+        kunci_atau_bobot: k,
+        pembahasan: q._demo_pembahasan
+      };
+      this.recordLocalQuestionAttempt(q, res);
+    } else {
+      const { data } = await this.supabase.rpc('submit_exam', {
+        p_mode: 'DRILL',
+        p_package_id: null,
+        p_durasi_detik: 0,
+        p_answers: [{ question_id: questionId, selected_id: selectedId }],
+        p_jenis_formasi: this.profile?.jenis_formasi || 'Umum',
+        p_tahap: q.tahap || 'SKD'
+      });
+      res = data?.results?.[0];
+    }
+
+    if (!res) return;
+
+    document.querySelectorAll(`.drill-opt-${questionId}`).forEach((btn) => {
+      btn.disabled = true;
+      const optId = btn.dataset.opt;
+      const isSelected = optId === selectedId;
+      const isBest = q.kategori === 'TKP'
+        ? Number(res.kunci_atau_bobot[optId]) === 5
+        : res.kunci_atau_bobot.kunci === optId;
+
+      if (isBest) {
+        btn.classList.add('border-emerald-500', 'bg-emerald-50', 'text-emerald-950');
+      } else if (isSelected) {
+        btn.classList.add('border-rose-400', 'bg-rose-50', 'text-rose-950');
+      }
+
+      if (q.kategori === 'TKP') {
+        const wBadge = document.querySelector(`.drill-weight-${questionId}-${optId}`);
+        if (wBadge) {
+          const pts = res.kunci_atau_bobot[optId];
+          wBadge.textContent = `Bobot ${pts}`;
+          wBadge.className = `text-xs font-bold px-2 py-0.5 rounded shrink-0 ${pts === 5 ? 'bg-emerald-200 text-emerald-900' : 'bg-slate-200 text-slate-700'}`;
+        }
+      }
+    });
+
+    const fb = document.getElementById(`drill-feedback-${questionId}`);
+    if (fb) {
+      fb.classList.remove('hidden');
+      fb.innerHTML = `
+        <div class="font-bold ${res.is_correct ? 'text-emerald-700' : 'text-rose-700'} mb-1">
+          Skor Diperoleh: +${res.skor} poin ${q.kategori === 'TKP' ? '(Skala TKP 1–5)' : ''}
+        </div>
+        <p class="text-slate-700 leading-relaxed">${this.escapeHtml(res.pembahasan)}</p>
+      `;
+    }
+  },
+
+  // ==========================================================================
+  // 3. SIMULASI CAT BKN (SKD & SKB KHUSUS FORMASI)
+  // ==========================================================================
+  async renderCatLobby() {
+    const root = document.getElementById('app-root');
+    const durasiSkd = this.profile?.durasi_skd_menit || 100;
+    const durasiSkb = this.profile?.durasi_skb_menit || 90;
+
+    let packages = [
+      {
+        id: 'demo-pkg-skd',
+        judul: 'Tryout Simulasi SKD CPNS 2026 — Paket Terpadu',
+        deskripsi: 'Mencakup TWK, TIU (Verbal, Numerik, & Figural SVG), serta TKP berjenjang 1–5.',
+        tahap: 'SKD',
+        durasi_menit: this.isDemo ? 25 : durasiSkd,
+        total_soal: this.isDemo ? 18 : 110
+      }
+    ];
+
+    if (!this.isDemo) {
+      const { data } = await this.supabase
+        .from('exam_packages')
+        .select('*')
+        .eq('is_published', true)
+        .order('created_at', { ascending: false });
+      if (data && data.length > 0) packages = data;
+    }
+
+    root.innerHTML = `
+      <div class="fade-in space-y-6">
+        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <h1 class="text-xl font-extrabold text-slate-900">Simulasi Ujian CAT BKN</h1>
+          <p class="text-sm text-slate-500 mt-1">
+            Mendukung pintasan keyboard: tekan <kbd class="px-1.5 py-0.5 rounded bg-slate-100 border text-xs font-bold">A</kbd>–<kbd class="px-1.5 py-0.5 rounded bg-slate-100 border text-xs font-bold">E</kbd> untuk memilih jawaban, <kbd class="px-1.5 py-0.5 rounded bg-slate-100 border text-xs font-bold">R</kbd> untuk Ragu-ragu, dan tombol panah <kbd class="px-1.5 py-0.5 rounded bg-slate-100 border text-xs font-bold">&larr;</kbd> <kbd class="px-1.5 py-0.5 rounded bg-slate-100 border text-xs font-bold">&rarr;</kbd> untuk berpindah soal.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          ${packages.map(pkg => {
+            const effectiveDurasi = (pkg.tahap === 'SKD' && this.profile?.is_disabilitas_netra) ? 130 : pkg.durasi_menit;
+            return `
+              <div class="bg-white p-6 rounded-2xl border border-slate-200 flex flex-col justify-between shadow-sm">
+                <div>
+                  <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700">${this.escapeHtml(pkg.tahap)}</span>
+                  <h3 class="font-extrabold text-lg text-slate-900 mt-3">${this.escapeHtml(pkg.judul)}</h3>
+                  <p class="text-xs text-slate-500 mt-1 leading-relaxed">${this.escapeHtml(pkg.deskripsi || 'Paket simulasi sesuai kisi-kisi resmi BKN.')}</p>
+                  <div class="text-xs font-semibold text-slate-700 mt-3">${pkg.total_soal} Soal &bull; Durasi ${effectiveDurasi} Menit</div>
+                </div>
+                <button onclick="App.startCatExam('${pkg.id}', ${effectiveDurasi}, '${pkg.tahap}')"
+                  class="mt-5 w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700">
+                  Mulai Simulasi SKD
+                </button>
+              </div>
+            `;
+          }).join('')}
+
+          <!-- Simulasi SKB Otomatis Sesuai Jabatan & Instansi -->
+          ${this.profile ? `
+            <div class="bg-gradient-to-br from-slate-900 to-indigo-950 text-white p-6 rounded-2xl border border-slate-800 flex flex-col justify-between shadow-sm">
+              <div>
+                <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-500/30 border border-indigo-400/40 text-indigo-200">
+                  SKB ADAPTIF FORMASI
+                </span>
+                <h3 class="font-extrabold text-lg mt-3">Simulasi SKB: ${this.escapeHtml(this.profile.jabatan)}</h3>
+                <p class="text-xs text-slate-300 mt-1 leading-relaxed">
+                  Menyusun soal SKB khusus rumpun <strong>${this.escapeHtml(this.profile.rumpun_skb)}</strong> dan regulasi <strong>${this.escapeHtml(this.profile.instansi)}</strong>.
+                </p>
+                <div class="text-xs font-semibold text-indigo-200 mt-3">
+                  Target Standar ${this.profile.jumlah_soal_skb} Soal &bull; Durasi ${durasiSkb} Menit
+                </div>
+              </div>
+              <button onclick="App.startCatExam('skb-formasi', ${durasiSkb}, 'SKB')"
+                class="mt-5 w-full py-2.5 rounded-xl bg-white text-slate-950 text-sm font-extrabold hover:bg-indigo-50">
+                Mulai Simulasi SKB Formasi
+              </button>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  },
+
+  async startCatExam(packageId, durasiMenit, tahap = 'SKD') {
+    let questions = [];
+    const targetInstansi = (tahap === 'SKB' && this.profile) ? this.profile.instansi : null;
+    const rumpun = (tahap === 'SKB' && this.profile) ? this.profile.rumpun_skb : null;
+
+    if (this.isDemo) {
+      questions = (window.DEMO_QUESTIONS || []).filter((q) => {
+        if (q.tahap !== tahap) return false;
+        if (tahap === 'SKB' && rumpun && q.kategori !== rumpun) return false;
+        if (targetInstansi && q.target_instansi && q.target_instansi.toLowerCase() !== targetInstansi.toLowerCase()) return false;
+        return true;
+      });
+    } else {
+      const { data, error } = await this.supabase.rpc('get_exam_questions', {
+        p_tahap: tahap,
+        p_kategori: rumpun,
+        p_package_id: (packageId === 'demo-pkg-skd' || packageId === 'skb-formasi') ? null : packageId,
+        p_instansi: targetInstansi,
+        p_limit: tahap === 'SKB' ? (this.profile?.jumlah_soal_skb || 100) : 110
+      });
+      if (!error && data) questions = data;
+    }
+
+    if (questions.length === 0) {
+      this.toast('Belum ada soal aktif untuk paket/formasi ini.', 'warn');
+      return;
+    }
+
+    const saved = JSON.parse(localStorage.getItem(`cat_state_${packageId}`) || 'null');
+
+    this.exam = {
+      active: true,
+      packageId,
+      tahap,
+      questions,
+      answers: saved?.answers || {},
+      doubtful: saved?.doubtful || {},
+      currentIndex: 0,
+      remainingSec: durasiMenit * 60,
+      startedAt: Date.now(),
+      timerId: null,
+      result: null
+    };
+
+    this.startTimer();
+    this.renderCatRunner();
+  },
+
+  startTimer() {
+    this.stopTimer();
+    this.exam.timerId = setInterval(() => {
+      this.exam.remainingSec--;
+      const timerEl = document.getElementById('cat-timer');
+      if (timerEl) timerEl.textContent = this.formatTime(this.exam.remainingSec);
+      if (this.exam.remainingSec <= 0) {
+        this.stopTimer();
+        this.submitCatExam(true);
+      }
+    }, 1000);
+  },
+
+  stopTimer() {
+    if (this.exam.timerId) {
+      clearInterval(this.exam.timerId);
+      this.exam.timerId = null;
+    }
+  },
+
+  formatTime(sec) {
+    const h = Math.floor(Math.max(sec, 0) / 3600);
+    const m = Math.floor((Math.max(sec, 0) % 3600) / 60);
+    const s = Math.max(sec, 0) % 60;
+    return h > 0
+      ? `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+      : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  },
+
+  renderCatRunner() {
+    const root = document.getElementById('app-root');
+    const q = this.exam.questions[this.exam.currentIndex];
+    const selected = this.exam.answers[q.id];
+    const isDoubtful = !!this.exam.doubtful[q.id];
+
+    const totalCount = this.exam.questions.length;
+    const answeredCount = this.exam.questions.filter(item => !!this.exam.answers[item.id]).length;
+    const doubtCount = this.exam.questions.filter(item => !!this.exam.doubtful[item.id]).length;
+    const emptyCount = totalCount - answeredCount;
+
+    root.innerHTML = `
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Panel Soal -->
+        <div class="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 flex flex-col justify-between shadow-sm">
+          <div>
+            <div class="flex items-center justify-between border-b border-slate-100 pb-4 mb-5">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700">${this.escapeHtml(q.kategori)}</span>
+                <span class="text-xs text-slate-500">${this.escapeHtml(q.sub_kategori)} &bull; Soal ${this.exam.currentIndex + 1}/${totalCount}</span>
+              </div>
+              <div id="cat-timer" class="font-mono font-extrabold text-base text-rose-600 bg-rose-50 border border-rose-200 px-3 py-1 rounded-xl">
+                ${this.formatTime(this.exam.remainingSec)}
+              </div>
+            </div>
+
+            <p class="text-slate-900 font-medium leading-relaxed mb-5">${this.escapeHtml(q.pertanyaan)}</p>
+            ${q.gambar_url ? `<img src="${this.escapeHtml(q.gambar_url)}" alt="Gambar soal" class="max-h-64 rounded-xl border border-slate-200 mb-5 p-2 bg-slate-50" />` : ''}
+
+            <div class="space-y-2.5">
+              ${q.opsi_json.map(opt => `
+                <button onclick="App.selectCatAnswer('${q.id}', '${opt.id}')"
+                  class="w-full text-left px-4 py-3 rounded-xl border text-sm transition flex gap-3 ${
+                    selected === opt.id
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-950 font-semibold shadow-sm'
+                      : 'border-slate-200 hover:bg-slate-50'
+                  }">
+                  <span class="font-bold uppercase text-indigo-700">${this.escapeHtml(opt.id)}.</span>
+                  <span>${this.escapeHtml(opt.text)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-6 mt-6 border-t border-slate-100">
+            <div class="flex flex-wrap gap-2">
+              <button onclick="App.jumpCat(${this.exam.currentIndex - 1})" ${this.exam.currentIndex === 0 ? 'disabled' : ''}
+                class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold disabled:opacity-40">
+                &larr; Sebelumnya
+              </button>
+              <button onclick="App.toggleDoubtful('${q.id}')"
+                class="px-4 py-2 rounded-xl text-xs font-bold ${isDoubtful ? 'bg-amber-400 text-amber-950' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
+                ${isDoubtful ? 'Ditandai Ragu-ragu' : 'Ragu-ragu (R)'}
+              </button>
+              <button onclick="App.jumpCat(${this.exam.currentIndex + 1})" ${this.exam.currentIndex === totalCount - 1 ? 'disabled' : ''}
+                class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold disabled:opacity-40">
+                Selanjutnya &rarr;
+              </button>
+            </div>
+
+            <button onclick="App.submitCatExam(false)" class="px-5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold hover:bg-emerald-700 shadow-sm">
+              Selesai & Kumpulkan
+            </button>
+          </div>
+        </div>
+
+        <!-- Panel Navigasi Nomor -->
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 h-fit shadow-sm space-y-4">
+          <h3 class="font-bold text-sm text-slate-900">Navigasi Nomor Soal</h3>
+          <div class="grid grid-cols-3 gap-2 text-center text-[11px] font-semibold">
+            <div class="p-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">Dijawab: ${answeredCount}</div>
+            <div class="p-2 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">Ragu: ${doubtCount}</div>
+            <div class="p-2 rounded-lg bg-slate-50 text-slate-600 border border-slate-200">Kosong: ${emptyCount}</div>
+          </div>
+
+          <div class="grid grid-cols-6 gap-2 max-h-80 overflow-y-auto p-0.5">
+            ${this.exam.questions.map((item, idx) => {
+              const answered = !!this.exam.answers[item.id];
+              const doubt = !!this.exam.doubtful[item.id];
+              const isCurr = idx === this.exam.currentIndex;
+              let cls = 'bg-slate-100 text-slate-700 border-slate-200';
+              if (doubt) cls = 'bg-amber-400 text-amber-950 border-amber-500';
+              else if (answered) cls = 'bg-emerald-500 text-white border-emerald-600';
+              return `
+                <button onclick="App.jumpCat(${idx})"
+                  class="h-9 rounded-lg border text-xs font-bold ${cls} ${isCurr ? 'ring-2 ring-indigo-600 ring-offset-1' : ''}">
+                  ${idx + 1}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  selectCatAnswer(questionId, optId) {
+    this.exam.answers[questionId] = optId;
+    localStorage.setItem(`cat_state_${this.exam.packageId}`, JSON.stringify({
+      answers: this.exam.answers,
+      doubtful: this.exam.doubtful
+    }));
+    this.renderCatRunner();
+  },
+
+  toggleDoubtful(questionId) {
+    this.exam.doubtful[questionId] = !this.exam.doubtful[questionId];
+    localStorage.setItem(`cat_state_${this.exam.packageId}`, JSON.stringify({
+      answers: this.exam.answers,
+      doubtful: this.exam.doubtful
+    }));
+    this.renderCatRunner();
+  },
+
+  jumpCat(idx) {
+    if (idx < 0 || idx >= this.exam.questions.length) return;
+    this.exam.currentIndex = idx;
+    this.renderCatRunner();
+  },
+
+  async submitCatExam(auto = false) {
+    if (!auto) {
+      const unanswered = this.exam.questions.filter(q => !this.exam.answers[q.id]).length;
+      const msg = unanswered > 0
+        ? `Masih ada ${unanswered} soal yang belum dijawab (tidak ada pengurangan nilai untuk menebak!). Tetap kumpulkan sekarang?`
+        : 'Kumpulkan seluruh jawaban dan lihat hasil evaluasi sekarang?';
+      if (!confirm(msg)) return;
+    }
+
+    this.stopTimer();
+    this.exam.active = false;
+
+    const durasiDetik = Math.max(1, Math.round((Date.now() - this.exam.startedAt) / 1000));
+    const payloadAnswers = this.exam.questions.map((q) => ({
+      question_id: q.id,
+      selected_id: this.exam.answers[q.id] || null
+    }));
+
+    let result;
+    if (this.isDemo) {
+      result = this.evaluateDemoExam(payloadAnswers);
+      this.recordLocalSession(result, durasiDetik);
+    } else {
+      const { data, error } = await this.supabase.rpc('submit_exam', {
+        p_mode: 'SIMULASI',
+        p_package_id: (this.exam.packageId === 'demo-pkg-skd' || this.exam.packageId === 'skb-formasi') ? null : this.exam.packageId,
+        p_durasi_detik: durasiDetik,
+        p_answers: payloadAnswers,
+        p_jenis_formasi: this.profile?.jenis_formasi || 'Umum',
+        p_tahap: this.exam.tahap || 'SKD'
+      });
+      if (error) {
+        this.toast('Gagal mengirim jawaban: ' + error.message, 'warn');
+        return;
+      }
+      result = data;
+    }
+
+    result.durasi_detik = durasiDetik;
+    result.total_soal = this.exam.questions.length;
+    result.tahap = this.exam.tahap;
+    this.exam.result = result;
+    localStorage.removeItem(`cat_state_${this.exam.packageId}`);
+    this.renderCatResult(result);
+  },
+
+  evaluateDemoExam(payloadAnswers) {
+    let twk = 0, tiu = 0, tkp = 0, skb = 0;
+    const results = payloadAnswers.map((ans) => {
+      const q = this.exam.questions.find(item => item.id === ans.question_id);
+      const k = q._demo_kunci;
+      let skor = 0, is_correct = false;
+      if (q.kategori === 'TKP') {
+        skor = ans.selected_id ? Number(k[ans.selected_id] || 0) : 0;
+        is_correct = skor >= 4;
+        tkp += skor;
+      } else {
+        if (ans.selected_id && ans.selected_id === k.kunci) {
+          skor = 5;
+          is_correct = true;
+        }
+        if (q.kategori === 'TWK') twk += skor;
+        else if (q.kategori === 'TIU') tiu += skor;
+        else skb += skor;
+      }
+      this.recordLocalQuestionAttempt(q, { skor, is_correct });
+      return {
+        question_id: q.id,
+        tahap: q.tahap,
+        kategori: q.kategori,
+        sub_kategori: q.sub_kategori,
+        selected_id: ans.selected_id,
+        skor,
+        is_correct,
+        kunci_atau_bobot: k,
+        pembahasan: q._demo_pembahasan
+      };
+    });
+
+    const jalur = this.profile?.jenis_formasi || 'Umum';
+    const lolos = this.exam.tahap === 'SKB'
+      ? skb >= (this.exam.questions.length * 5 * 0.7)
+      : this.evaluatePassingGrade(twk, tiu, tkp, jalur);
+
+    return {
+      tahap: this.exam.tahap,
+      skor_twk: twk,
+      skor_tiu: tiu,
+      skor_tkp: tkp,
+      skor_skb: skb,
+      skor_total: twk + tiu + tkp + skb,
+      lolos_pg: lolos,
+      results
+    };
+  },
+
+  renderCatResult(result, filter = 'ALL') {
+    const root = document.getElementById('app-root');
+    const jalur = this.profile?.jenis_formasi || 'Umum';
+    const pgCfg = this.getPassingGradeConfig(jalur);
+
+    const totalSoal = result.total_soal || result.results.length || 1;
+    const avgSec = Math.round((result.durasi_detik || 0) / totalSoal);
+    const filtered = result.results.filter((r) => {
+      if (filter === 'WRONG') return !r.is_correct && r.selected_id;
+      if (filter === 'DOUBT') return !!this.exam.doubtful[r.question_id];
+      if (filter === 'EMPTY') return !r.selected_id;
+      return true;
+    });
+
+    root.innerHTML = `
+      <div class="fade-in space-y-6">
+        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 class="text-2xl font-extrabold text-slate-900">Evaluasi Simulasi CAT (${this.escapeHtml(result.tahap || 'SKD')})</h1>
+              <p class="text-xs text-slate-500 mt-1">${result.tahap === 'SKB' ? 'Target Kompetitif SKB: ≥ 70% Skor Maksimal' : this.escapeHtml(pgCfg.label)}</p>
+            </div>
+            <span class="px-4 py-1.5 rounded-full text-xs font-extrabold ${result.lolos_pg ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+              ${result.lolos_pg ? 'MEMENUHI AMBANG BATAS / TARGET' : 'BELUM MEMENUHI AMBANG BATAS'}
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-6">
+            ${result.tahap === 'SKB' ? `
+              <div class="sm:col-span-3 p-4 rounded-xl bg-slate-50 border">
+                <div class="text-xs font-semibold text-slate-500">SKOR SKB CAT (${this.escapeHtml(this.profile?.jabatan || '')})</div>
+                <div class="text-2xl font-extrabold text-slate-900">${result.skor_skb} <span class="text-xs font-normal text-slate-500">/ ${totalSoal * 5}</span></div>
+              </div>
+            ` : `
+              <div class="p-4 rounded-xl border ${pgCfg.minTwk && result.skor_twk < pgCfg.minTwk ? 'bg-rose-50 border-rose-200' : 'bg-slate-50 border-slate-200'}">
+                <div class="text-xs font-semibold text-slate-500">TWK ${pgCfg.minTwk ? `(PG ${pgCfg.minTwk})` : ''}</div>
+                <div class="text-2xl font-extrabold text-slate-900">${result.skor_twk}</div>
+              </div>
+              <div class="p-4 rounded-xl border ${result.skor_tiu < (pgCfg.minTiu || 80) ? 'bg-rose-50 border-rose-200' : 'bg-slate-50 border-slate-200'}">
+                <div class="text-xs font-semibold text-slate-500">TIU (PG ${pgCfg.minTiu || 80})</div>
+                <div class="text-2xl font-extrabold text-slate-900">${result.skor_tiu}</div>
+              </div>
+              <div class="p-4 rounded-xl border ${pgCfg.minTkp && result.skor_tkp < pgCfg.minTkp ? 'bg-rose-50 border-rose-200' : 'bg-slate-50 border-slate-200'}">
+                <div class="text-xs font-semibold text-slate-500">TKP ${pgCfg.minTkp ? `(PG ${pgCfg.minTkp})` : ''}</div>
+                <div class="text-2xl font-extrabold text-slate-900">${result.skor_tkp}</div>
+              </div>
+            `}
+            <div class="p-4 rounded-xl bg-indigo-50 border border-indigo-200">
+              <div class="text-xs font-semibold text-indigo-700">TOTAL SKOR</div>
+              <div class="text-2xl font-extrabold text-indigo-700">${result.skor_total}</div>
+            </div>
+            <div class="p-4 rounded-xl ${avgSec <= 54 ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'} border">
+              <div class="text-xs font-semibold text-slate-600">PACE (IDEAL ≤54d)</div>
+              <div class="text-2xl font-extrabold text-slate-900">${avgSec}d/soal</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Review Pembahasan -->
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="font-bold text-lg text-slate-900">Review Kunci & Pembahasan (${filtered.length} soal)</h2>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="App.renderCatResult(App.exam.result, 'ALL')" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${filter === 'ALL' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">Semua</button>
+              <button onclick="App.renderCatResult(App.exam.result, 'WRONG')" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${filter === 'WRONG' ? 'bg-rose-600 text-white' : 'bg-white border border-slate-200'}">Kurang Tepat</button>
+              <button onclick="App.renderCatResult(App.exam.result, 'DOUBT')" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${filter === 'DOUBT' ? 'bg-amber-500 text-white' : 'bg-white border border-slate-200'}">Ragu-ragu</button>
+              <button onclick="App.renderCatResult(App.exam.result, 'EMPTY')" class="px-3 py-1.5 rounded-lg text-xs font-semibold ${filter === 'EMPTY' ? 'bg-slate-600 text-white' : 'bg-white border border-slate-200'}">Kosong</button>
+            </div>
+          </div>
+
+          ${filtered.map((r, idx) => {
+            const q = this.exam.questions.find(item => item.id === r.question_id);
+            const tkpBreakdown = r.kategori === 'TKP'
+              ? Object.entries(r.kunci_atau_bobot || {}).map(([k, v]) => `${k.toUpperCase()}=${v}`).join(' | ')
+              : '';
+            return `
+              <div class="bg-white p-6 rounded-2xl border border-slate-200">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-xs font-bold px-2.5 py-0.5 rounded bg-slate-100">${idx + 1}. ${this.escapeHtml(r.kategori)} — ${this.escapeHtml(r.sub_kategori)}</span>
+                  <div class="flex items-center gap-3">
+                    <span class="text-xs font-bold ${r.is_correct ? 'text-emerald-600' : 'text-rose-600'}">Skor: +${r.skor}</span>
+                    <button onclick="App.reportQuestion('${r.question_id}')" class="text-xs text-slate-400 hover:text-rose-600 underline">Lapor Soal</button>
+                  </div>
+                </div>
+                <p class="text-sm font-medium text-slate-900 mb-3">${this.escapeHtml(q?.pertanyaan || '')}</p>
+                <div class="text-xs text-slate-600 mb-3">
+                  Jawaban Anda: <strong class="uppercase">${this.escapeHtml(r.selected_id || 'Kosong')}</strong>
+                  ${r.kategori === 'TKP'
+                    ? ` &bull; Bobot TKP: <strong class="text-indigo-700">${this.escapeHtml(tkpBreakdown)}</strong>`
+                    : ` &bull; Kunci Resmi: <strong class="uppercase text-emerald-700">${this.escapeHtml(r.kunci_atau_bobot?.kunci)}</strong>`}
+                </div>
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-700 leading-relaxed">
+                  <strong>Pembahasan:</strong> ${this.escapeHtml(r.pembahasan)}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  },
+
+  async reportQuestion(questionId) {
+    const alasan = prompt('Laporkan kendala pada soal ini (typo, kunci keliru, pembahasan kurang tepat, gambar rusak):');
+    if (!alasan || !alasan.trim()) return;
+
+    if (!this.isDemo) {
+      await this.supabase.from('question_reports').insert({
+        question_id: questionId,
+        user_id: this.user?.id || null,
+        pelapor_nama: this.profile?.nama || 'Anonim',
+        alasan: alasan.trim()
+      });
+    } else {
+      const reports = JSON.parse(localStorage.getItem('cpns_demo_reports') || '[]');
+      reports.push({ question_id: questionId, pelapor: this.profile?.nama || 'Tamu', alasan: alasan.trim(), at: new Date().toISOString() });
+      localStorage.setItem('cpns_demo_reports', JSON.stringify(reports));
+    }
+    this.toast('Laporan soal berhasil dikirim ke antrean review admin!', 'success');
+  },
+
+  recordLocalQuestionAttempt(q, res) {
+    const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
+    qHist[q.id] = {
+      tahap: q.tahap,
+      kategori: q.kategori,
+      sub_kategori: q.sub_kategori,
+      skor: res.skor,
+      is_correct: res.is_correct,
+      updated_at: new Date().toISOString()
+    };
+    localStorage.setItem('cpns_demo_q_history', JSON.stringify(qHist));
+  },
+
+  recordLocalSession(result, durasiDetik) {
+    const sessions = JSON.parse(localStorage.getItem('cpns_demo_sessions') || '[]');
+    sessions.unshift({
+      mode: 'SIMULASI',
+      tahap: result.tahap || 'SKD',
+      skor_twk: result.skor_twk,
+      skor_tiu: result.skor_tiu,
+      skor_tkp: result.skor_tkp,
+      skor_skb: result.skor_skb,
+      skor_total: result.skor_total,
+      lolos_pg: result.lolos_pg,
+      durasi_detik: durasiDetik,
+      completed_at: new Date().toISOString()
+    });
+    localStorage.setItem('cpns_demo_sessions', JSON.stringify(sessions.slice(0, 12)));
+  }
+};
+
+window.addEventListener('DOMContentLoaded', () => App.init());

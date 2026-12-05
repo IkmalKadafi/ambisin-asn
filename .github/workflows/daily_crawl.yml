@@ -1,0 +1,53 @@
+name: Daily CPNS Question Crawl
+
+on:
+  schedule:
+    - cron: '0 20 * * *' # 03:00 WIB setiap hari
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r crawler/requirements.txt
+
+      - name: Run incremental crawler & deduplicator
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python crawler/main.py
+
+      - name: Upload raw text snapshot for 7-day replay debug
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crawl-raw-snapshots-${{ github.run_id }}
+          path: crawler/raw_cache/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Commit updated crawl_logs.json
+        run: |
+          if [ -f crawler/crawl_logs.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add crawler/crawl_logs.json
+            git diff --staged --quiet || git commit -m "chore(crawler): update incremental crawl state ledger"
+            git push
+          fi

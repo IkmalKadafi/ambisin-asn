@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# CPNS LMS local / sensitive files
+.env
+.env.*
+crawler/dry_run_output.json
+*service-account*.json
