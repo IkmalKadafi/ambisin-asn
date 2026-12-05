@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ambisin-asn",
+  "compatibility_date": "2026-12-06",
+  "assets": {
+    "directory": "./frontend"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}

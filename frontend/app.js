@@ -524,7 +524,8 @@ const App = {
     });
 
     if (view === 'dashboard') this.renderDashboard();
-    else if (view === 'drill') this.renderDrill();
+    else if (view === 'learn' || view === 'drill') this.renderLearnSelector();
+    else if (view === 'bank') this.renderBankSoal();
     else if (view === 'cat') this.renderCatLobby();
   },
 
@@ -645,8 +646,11 @@ const App = {
             <p class="text-sm text-slate-500 mt-0.5">${this.escapeHtml(pgCfg.label)}</p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button onclick="App.navigate('drill')" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-              Drill Materi
+            <button onclick="App.navigate('learn')" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              Mode Belajar
+            </button>
+            <button onclick="App.navigate('bank')" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              Bank Soal
             </button>
             <button onclick="App.navigate('cat')" class="px-4 py-2 rounded-xl bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 shadow-sm">
               Simulasi CAT BKN
@@ -842,118 +846,68 @@ const App = {
       .map(([id]) => id);
   },
 
-  renderDrill() {
-    this._activeDeck = null;
-    const root = document.getElementById('app-root');
-    root.innerHTML = `
-      <div class="fade-in space-y-6">
-        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <div>
-              <h1 class="text-lg font-extrabold text-slate-900">Bank Soal Terkelompok (Mode Belajar)</h1>
-              <p class="text-xs text-slate-500 mt-0.5">
-                Pilih kelompok materi di bawah. Secara default hanya <strong>soal baru & belum pernah dikerjakan</strong> yang akan muncul agar belajar lebih fokus.
-              </p>
-            </div>
-          </div>
+  // ==========================================================================
+  // 2A. MODE BELAJAR — PILIH JALUR (SKD / SKB) -> STUDY PLAN TERURUT OTOMATIS
+  // ==========================================================================
+  STUDY_PLAN_SKD: [
+    // Fase 1: Fondasi Wawasan Kebangsaan (TWK) — urutan sama untuk semua user
+    { step: 1, fase: 'Fase 1 • Fondasi TWK', kategori: 'TWK', sub_kategori: 'Pilar Negara' },
+    { step: 2, fase: 'Fase 1 • Fondasi TWK', kategori: 'TWK', sub_kategori: 'Nasionalisme' },
+    { step: 3, fase: 'Fase 1 • Fondasi TWK', kategori: 'TWK', sub_kategori: 'Bela Negara' },
+    { step: 4, fase: 'Fase 1 • Fondasi TWK', kategori: 'TWK', sub_kategori: 'Integritas' },
+    { step: 5, fase: 'Fase 1 • Fondasi TWK', kategori: 'TWK', sub_kategori: 'Bahasa Indonesia' },
+    // Fase 2: Logika & Numerik Inti (TIU)
+    { step: 6, fase: 'Fase 2 • Logika & Hitungan TIU', kategori: 'TIU', sub_kategori: 'Analogi Verbal' },
+    { step: 7, fase: 'Fase 2 • Logika & Hitungan TIU', kategori: 'TIU', sub_kategori: 'Silogisme' },
+    { step: 8, fase: 'Fase 2 • Logika & Hitungan TIU', kategori: 'TIU', sub_kategori: 'Penalaran Analitis' },
+    { step: 9, fase: 'Fase 2 • Logika & Hitungan TIU', kategori: 'TIU', sub_kategori: 'Deret Angka' },
+    { step: 10, fase: 'Fase 2 • Logika & Hitungan TIU', kategori: 'TIU', sub_kategori: 'Perbandingan Kuantitatif' },
+    { step: 11, fase: 'Fase 2 • Logika & Hitungan TIU', kategori: 'TIU', sub_kategori: 'Figural Serial' },
+    // Fase 3: Penguasaan Bobot Maksimal (TKP)
+    { step: 12, fase: 'Fase 3 • Skor Maksimal TKP', kategori: 'TKP', sub_kategori: 'Pelayanan Publik' },
+    { step: 13, fase: 'Fase 3 • Skor Maksimal TKP', kategori: 'TKP', sub_kategori: 'Profesionalisme' },
+    { step: 14, fase: 'Fase 3 • Skor Maksimal TKP', kategori: 'TKP', sub_kategori: 'Jejaring Kerja' },
+    { step: 15, fase: 'Fase 3 • Skor Maksimal TKP', kategori: 'TKP', sub_kategori: 'TIK' },
+    { step: 16, fase: 'Fase 3 • Skor Maksimal TKP', kategori: 'TKP', sub_kategori: 'Sosial Budaya' },
+    { step: 17, fase: 'Fase 3 • Skor Maksimal TKP', kategori: 'TKP', sub_kategori: 'Anti-Radikalisme' }
+  ],
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <select id="f-tahap" onchange="App.syncDrillCategoryOptions(); App.loadDrillGroups();" class="px-3 py-2 rounded-xl border border-slate-200 text-sm font-medium">
-              <option value="SKD" selected>Tahap: SKD (TWK, TIU, TKP)</option>
-              <option value="SKB">Tahap: SKB Formasi</option>
-            </select>
-            <select id="f-kategori" onchange="App.loadDrillGroups()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm"></select>
-            <select id="f-kesulitan" onchange="App.loadDrillGroups()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
-              <option value="">Semua Kesulitan</option>
-              <option value="Mudah">Mudah</option>
-              <option value="Sedang">Sedang</option>
-              <option value="Sulit">Sulit</option>
-            </select>
-            <select id="f-tahun" onchange="App.loadDrillGroups()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
-              <option value="">Semua Edisi Tahun</option>
-              <option value="2026">Edisi 2026</option>
-              <option value="2025">Edisi 2025</option>
-            </select>
-          </div>
-        </div>
-
-        <div id="drill-container"></div>
-      </div>
-    `;
-    this.syncDrillCategoryOptions();
-    this.loadDrillGroups();
+  STUDY_PLAN_SKB_MAP: {
+    'Pranata Komputer': [
+      { step: 1, fase: 'Fondasi Teknis', sub_kategori: 'Jaringan & Infrastruktur' },
+      { step: 2, fase: 'Kompetensi Inti', sub_kategori: 'Basis Data & SQL' },
+      { step: 3, fase: 'Spesifik Instansi / SPBE', sub_kategori: 'Keamanan Informasi & SPBE' }
+    ],
+    'Analis Kebijakan': [
+      { step: 1, fase: 'Fondasi Kebijakan', sub_kategori: 'Siklus Kebijakan Publik' },
+      { step: 2, fase: 'Terapan Formasi', sub_kategori: 'Instrumen Policy Brief' }
+    ],
+    'Auditor': [
+      { step: 1, fase: 'Fondasi Audit', sub_kategori: 'Audit Sektor Publik' },
+      { step: 2, fase: 'Spesifik Instansi', sub_kategori: 'Keuangan Negara' }
+    ],
+    'Tenaga Kesehatan': [
+      { step: 1, fase: 'Fondasi Klinis', sub_kategori: 'Keselamatan Pasien' }
+    ],
+    'Guru / Pendidik': [
+      { step: 1, fase: 'Kompetensi Pedagogik', sub_kategori: 'Asesmen Pembelajaran' }
+    ],
+    'Analis Hukum': [
+      { step: 1, fase: 'Fondasi Regulasi', sub_kategori: 'Tata Urutan Perundang-undangan' }
+    ]
   },
 
-  syncDrillCategoryOptions() {
-    const tahap = document.getElementById('f-tahap')?.value || 'SKD';
-    const katEl = document.getElementById('f-kategori');
-    if (!katEl) return;
-
-    if (tahap === 'SKD') {
-      katEl.innerHTML = `
-        <option value="">Semua Kelompok SKD</option>
-        <option value="TWK">TWK (Wawasan Kebangsaan)</option>
-        <option value="TIU">TIU (Intelegensia Umum)</option>
-        <option value="TKP">TKP (Karakteristik Pribadi)</option>
-      `;
-    } else {
-      const userRumpun = this.profile?.rumpun_skb || 'Pranata Komputer';
-      const allRumpun = ['Pranata Komputer', 'Analis Kebijakan', 'Auditor', 'Tenaga Kesehatan', 'Guru / Pendidik', 'Analis Hukum'];
-      katEl.innerHTML = allRumpun.map(r =>
-        `<option value="${r}" ${r === userRumpun ? 'selected' : ''}>SKB: ${r}</option>`
-      ).join('');
-    }
-  },
-
-  startQuickDrill(tahap, kategori, subKategori) {
-    this.navigate('drill');
-    setTimeout(() => {
-      const tEl = document.getElementById('f-tahap');
-      if (tEl) tEl.value = tahap || 'SKD';
-      this.syncDrillCategoryOptions();
-      const kEl = document.getElementById('f-kategori');
-      if (kEl) kEl.value = kategori;
-      this.openDeck(tahap || 'SKD', kategori, subKategori, 'UNANSWERED');
-    }, 40);
-  },
-
-  startSkbDrill() {
-    this.navigate('drill');
-    setTimeout(() => {
-      const tEl = document.getElementById('f-tahap');
-      if (tEl) tEl.value = 'SKB';
-      this.syncDrillCategoryOptions();
-      this.loadDrillGroups();
-    }, 40);
-  },
-
-  async loadDrillGroups() {
-    const container = document.getElementById('drill-container');
-    if (!container) return;
-    container.innerHTML = `<div class="text-sm text-slate-500 text-center py-8">Menyusun kelompok bank soal...</div>`;
-
-    const tahap = document.getElementById('f-tahap')?.value || 'SKD';
-    let kategori = document.getElementById('f-kategori')?.value || null;
-    const kesulitan = document.getElementById('f-kesulitan')?.value || null;
-    const tahunVal = document.getElementById('f-tahun')?.value;
-    const tahun = tahunVal ? parseInt(tahunVal, 10) : null;
+  async fetchGroupsData(tahap, kategori = null) {
     const targetInstansi = (tahap === 'SKB' && this.profile) ? this.profile.instansi : null;
+    const resolvedKat = (tahap === 'SKB' && !kategori && this.profile?.rumpun_skb) ? this.profile.rumpun_skb : kategori;
 
-    if (tahap === 'SKB' && !kategori && this.profile?.rumpun_skb) {
-      kategori = this.profile.rumpun_skb;
-    }
-
-    let groups = [];
     if (this.isDemo) {
       const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
       const map = {};
       (window.DEMO_QUESTIONS || []).forEach((q) => {
         if (q.tahap !== tahap) return;
-        if (kategori && q.kategori !== kategori) return;
-        if (kesulitan && q.kesulitan !== kesulitan) return;
-        if (tahun && q.tahun_edisi !== tahun) return;
+        if (resolvedKat && q.kategori !== resolvedKat) return;
         if (targetInstansi && q.target_instansi && q.target_instansi.toLowerCase() !== targetInstansi.toLowerCase()) return;
-
         const key = `${q.kategori}|${q.sub_kategori}`;
         if (!map[key]) {
           map[key] = { tahap: q.tahap, kategori: q.kategori, sub_kategori: q.sub_kategori, total_soal: 0, unanswered_count: 0, new_unanswered_count: 0, wrong_count: 0 };
@@ -967,187 +921,345 @@ const App = {
           map[key].wrong_count++;
         }
       });
-      groups = Object.values(map);
-    } else {
-      const excludeIds = this.user ? null : this.getLocalAnsweredUuidList();
-      const { data, error } = await this.supabase.rpc('get_question_groups', {
-        p_tahap: tahap,
-        p_kategori: kategori,
-        p_kesulitan: kesulitan,
-        p_tahun: tahun,
-        p_instansi: targetInstansi,
-        p_exclude_ids: (excludeIds && excludeIds.length > 0) ? excludeIds : null
-      });
-      if (!error && Array.isArray(data)) {
-        groups = data.map(g => {
-          // Untuk tamu di Live Cloud, hitung juga wrong_count lokal per kelompok
-          let wrongCount = Number(g.wrong_count || 0);
-          if (!this.user) {
-            const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
-            wrongCount = Object.values(qHist).filter(v => v.kategori === g.kategori && v.sub_kategori === g.sub_kategori && !v.is_correct).length;
-          }
-          return { ...g, wrong_count: wrongCount };
-        });
-      }
+      return Object.values(map);
     }
 
-    if (groups.length === 0) {
-      container.innerHTML = `
-        <div class="bg-white p-8 rounded-2xl border border-slate-200 text-center">
-          <p class="text-sm font-semibold text-slate-700">Belum ada kelompok soal untuk filter ini.</p>
-          <p class="text-xs text-slate-500 mt-1">Coba pilih "Semua Kesulitan" atau "Semua Edisi Tahun".</p>
-        </div>
-      `;
-      return;
-    }
-
-    // Kelompokkan kartu berdasarkan Kategori utama (TWK / TIU / TKP / Rumpun SKB)
-    const byCategory = {};
-    groups.forEach((g) => {
-      if (!byCategory[g.kategori]) byCategory[g.kategori] = [];
-      byCategory[g.kategori].push(g);
+    const excludeIds = this.user ? null : this.getLocalAnsweredUuidList();
+    const { data, error } = await this.supabase.rpc('get_question_groups', {
+      p_tahap: tahap,
+      p_kategori: resolvedKat,
+      p_kesulitan: null,
+      p_tahun: null,
+      p_instansi: targetInstansi,
+      p_exclude_ids: (excludeIds && excludeIds.length > 0) ? excludeIds : null
     });
 
-    container.innerHTML = Object.entries(byCategory).map(([cat, decks]) => {
-      const catUnanswered = decks.reduce((sum, d) => sum + Number(d.unanswered_count || 0), 0);
-      const catTotal = decks.reduce((sum, d) => sum + Number(d.total_soal || 0), 0);
-      return `
-        <section class="mb-7">
-          <div class="flex items-center justify-between mb-3">
-            <div class="flex items-center gap-2">
-              <h2 class="text-base font-extrabold text-slate-900">${this.escapeHtml(cat)}</h2>
-              <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800">
-                ${catUnanswered} soal baru / tersisa dari ${catTotal}
-              </span>
+    if (error || !Array.isArray(data)) return [];
+    const qHist = !this.user ? JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}') : {};
+    return data.map(g => {
+      let wrongCount = Number(g.wrong_count || 0);
+      if (!this.user) {
+        wrongCount = Object.values(qHist).filter(v => v.kategori === g.kategori && v.sub_kategori === g.sub_kategori && !v.is_correct).length;
+      }
+      return { ...g, wrong_count: wrongCount };
+    });
+  },
+
+  orderGroupsByStudyPlan(tahap, groups) {
+    if (tahap === 'SKD') {
+      const plan = this.STUDY_PLAN_SKD;
+      const ordered = [];
+      const used = new Set();
+
+      plan.forEach((p) => {
+        const idx = groups.findIndex(g => g.kategori === p.kategori && g.sub_kategori === p.sub_kategori);
+        if (idx >= 0) {
+          used.add(idx);
+          ordered.push({ ...groups[idx], plan_step: p.step, plan_fase: p.fase });
+        }
+      });
+
+      let extraStep = ordered.length + 1;
+      groups.forEach((g, idx) => {
+        if (!used.has(idx)) {
+          ordered.push({ ...g, plan_step: extraStep++, plan_fase: `Materi Tambahan • ${g.kategori}` });
+        }
+      });
+      return ordered;
+    }
+
+    // SKB: urutan otomatis menyesuaikan Jabatan & Instansi formasi user
+    const jabatan = this.profile?.rumpun_skb || this.profile?.jabatan || 'Pranata Komputer';
+    const skbPlan = this.STUDY_PLAN_SKB_MAP[jabatan] || [];
+    const ordered = [];
+    const used = new Set();
+
+    skbPlan.forEach((p) => {
+      const idx = groups.findIndex(g => g.sub_kategori === p.sub_kategori);
+      if (idx >= 0) {
+        used.add(idx);
+        ordered.push({ ...groups[idx], plan_step: p.step, plan_fase: p.fase });
+      }
+    });
+
+    let extraStep = ordered.length + 1;
+    groups.forEach((g, idx) => {
+      if (!used.has(idx)) {
+        ordered.push({ ...g, plan_step: extraStep++, plan_fase: `Materi Formasi • ${jabatan}` });
+      }
+    });
+    return ordered;
+  },
+
+  async renderLearnSelector() {
+    const root = document.getElementById('app-root');
+    root.innerHTML = `<div class="text-sm text-slate-500 py-10 text-center">Menyiapkan rencana belajar otomatis...</div>`;
+
+    const [skdGroups, skbGroups] = await Promise.all([
+      this.fetchGroupsData('SKD'),
+      this.fetchGroupsData('SKB')
+    ]);
+
+    const summarize = (list) => {
+      const total = list.reduce((s, d) => s + Number(d.total_soal || 0), 0);
+      const unans = list.reduce((s, d) => s + Number(d.unanswered_count || 0), 0);
+      const fresh = list.reduce((s, d) => s + Number(d.new_unanswered_count || 0), 0);
+      const done = Math.max(0, total - unans);
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      return { total, unans, fresh, done, pct, modules: list.length };
+    };
+
+    const skd = summarize(skdGroups);
+    const skb = summarize(skbGroups);
+    const jabatan = this.profile?.jabatan || 'Pranata Komputer';
+    const instansi = this.profile?.instansi || 'Instansi Tujuan';
+
+    root.innerHTML = `
+      <div class="fade-in space-y-6">
+        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <h1 class="text-xl font-extrabold text-slate-900">Mode Belajar Terstruktur (Study Plan)</h1>
+          <p class="text-sm text-slate-500 mt-1">
+            Pilih jalur belajarmu terlebih dahulu. Urutan materi <strong>SKD</strong> disusun seragam mengikuti kurikulum terbaik nasional, sedangkan urutan <strong>SKB</strong> otomatis menyesuaikan formasi <strong>${this.escapeHtml(jabatan)}</strong> kamu.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <!-- Jalur 1: SKD -->
+          <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm hover:border-indigo-400 transition flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-extrabold px-3 py-1 rounded-full bg-indigo-100 text-indigo-800">KURIKULUM STANDAR</span>
+                ${skd.fresh > 0 ? `<span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">+${skd.fresh} Soal Baru</span>` : ''}
+              </div>
+              <h2 class="text-xl font-extrabold text-slate-900 mt-4">Study Plan SKD (TWK • TIU • TKP)</h2>
+              <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                ${skd.modules} modul terurut mulai dari Fondasi TWK, Logika & Hitungan TIU (termasuk Figural), hingga Skor Maksimal TKP.
+              </p>
+
+              <div class="mt-5 p-4 rounded-xl bg-slate-50 border border-slate-100">
+                <div class="flex justify-between text-xs font-bold text-slate-700 mb-1.5">
+                  <span>Progres SKD: ${skd.done}/${skd.total} soal</span>
+                  <span class="text-indigo-700">${skd.pct}% Selesai</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div class="h-full bg-indigo-600 rounded-full transition-all" style="width:${skd.pct}%"></div>
+                </div>
+                <div class="text-[11px] text-slate-500 mt-2">${skd.unans} soal belum dikerjakan siap dipelajari.</div>
+              </div>
+            </div>
+
+            <button onclick="App.renderStudyPlan('SKD')" class="mt-5 w-full py-3 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 shadow-sm">
+              Masuk Study Plan SKD &rarr;
+            </button>
+          </div>
+
+          <!-- Jalur 2: SKB Sesuai Formasi -->
+          <div class="bg-gradient-to-br from-slate-900 to-indigo-950 text-white p-6 rounded-2xl border border-slate-800 shadow-sm flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-extrabold px-3 py-1 rounded-full bg-indigo-500/30 border border-indigo-400/40 text-indigo-200">ADAPTIF FORMASI</span>
+                ${skb.fresh > 0 ? `<span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">+${skb.fresh} Soal Baru</span>` : ''}
+              </div>
+              <h2 class="text-xl font-extrabold mt-4">Study Plan SKB: ${this.escapeHtml(jabatan)}</h2>
+              <p class="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                Urutan belajar khusus rumpun <strong>${this.escapeHtml(jabatan)}</strong> & instansi <strong>${this.escapeHtml(instansi)}</strong> (${skb.modules} modul terurut dari fondasi ke regulasi instansi).
+              </p>
+
+              <div class="mt-5 p-4 rounded-xl bg-white/10 border border-white/10">
+                <div class="flex justify-between text-xs font-bold mb-1.5">
+                  <span>Progres SKB: ${skb.done}/${skb.total} soal</span>
+                  <span class="text-emerald-300">${skb.pct}% Selesai</span>
+                </div>
+                <div class="w-full h-2.5 bg-white/15 rounded-full overflow-hidden">
+                  <div class="h-full bg-emerald-400 rounded-full transition-all" style="width:${skb.pct}%"></div>
+                </div>
+                <div class="text-[11px] text-slate-300 mt-2">${skb.unans} soal belum dikerjakan siap dipelajari.</div>
+              </div>
+            </div>
+
+            <div class="mt-5 flex gap-2">
+              <button onclick="App.renderStudyPlan('SKB')" class="flex-1 py-3 rounded-xl bg-white text-slate-950 text-sm font-extrabold hover:bg-indigo-50">
+                Masuk Study Plan SKB &rarr;
+              </button>
+              <button onclick="App.openProfileModal(false)" class="px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white">
+                Ganti Formasi
+              </button>
             </div>
           </div>
+        </div>
+      </div>
+    `;
+  },
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            ${decks.map(d => {
-              const total = Number(d.total_soal || 0);
-              const unans = Number(d.unanswered_count || 0);
-              const fresh = Number(d.new_unanswered_count || 0);
-              const wrong = Number(d.wrong_count || 0);
-              const done = Math.max(0, total - unans);
-              const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  async renderStudyPlan(tahap = 'SKD') {
+    const root = document.getElementById('app-root');
+    root.innerHTML = `<div class="text-sm text-slate-500 py-10 text-center">Menyusun urutan Study Plan ${this.escapeHtml(tahap)}...</div>`;
 
-              return `
-                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between hover:border-indigo-300 transition">
-                  <div>
-                    <div class="flex items-start justify-between gap-2">
-                      <h3 class="font-bold text-slate-900 text-sm">${this.escapeHtml(d.sub_kategori)}</h3>
-                      ${fresh > 0
-                        ? `<span class="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">+${fresh} BARU</span>`
-                        : (unans === 0 ? `<span class="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">TUNTAS</span>` : '')}
-                    </div>
+    const rawGroups = await this.fetchGroupsData(tahap);
+    const ordered = this.orderGroupsByStudyPlan(tahap, rawGroups);
 
-                    <div class="mt-3">
-                      <div class="flex justify-between text-[11px] font-semibold text-slate-500 mb-1">
-                        <span>Progres: ${done}/${total} soal</span>
-                        <span>${pct}%</span>
-                      </div>
-                      <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                        <div class="h-full ${pct === 100 ? 'bg-emerald-500' : 'bg-indigo-600'} rounded-full transition-all" style="width:${pct}%"></div>
-                      </div>
-                    </div>
-                  </div>
+    const totalAll = ordered.reduce((s, d) => s + Number(d.total_soal || 0), 0);
+    const unansAll = ordered.reduce((s, d) => s + Number(d.unanswered_count || 0), 0);
+    const doneAll = Math.max(0, totalAll - unansAll);
+    const pctAll = totalAll > 0 ? Math.round((doneAll / totalAll) * 100) : 0;
 
-                  <div class="mt-4 flex flex-wrap gap-2">
-                    <button
-                      data-tahap="${this.escapeHtml(d.tahap)}"
-                      data-kat="${this.escapeHtml(d.kategori)}"
-                      data-sub="${this.escapeHtml(d.sub_kategori)}"
-                      onclick="App.openDeck(this.dataset.tahap, this.dataset.kat, this.dataset.sub, 'UNANSWERED')"
-                      class="flex-1 py-2 px-3 rounded-xl text-xs font-bold transition ${unans > 0 ? 'bg-indigo-600 text-white hover:bg-indigo-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
-                      ${unans > 0 ? `Latih Baru (${unans})` : 'Cek Soal Baru'}
-                    </button>
-                    ${wrong > 0 ? `
-                      <button
-                        data-tahap="${this.escapeHtml(d.tahap)}"
-                        data-kat="${this.escapeHtml(d.kategori)}"
-                        data-sub="${this.escapeHtml(d.sub_kategori)}"
-                        onclick="App.openDeck(this.dataset.tahap, this.dataset.kat, this.dataset.sub, 'WRONG')"
-                        class="py-2 px-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-100">
-                        Salah (${wrong})
-                      </button>
-                    ` : ''}
-                    ${done > 0 ? `
-                      <button
-                        data-tahap="${this.escapeHtml(d.tahap)}"
-                        data-kat="${this.escapeHtml(d.kategori)}"
-                        data-sub="${this.escapeHtml(d.sub_kategori)}"
-                        onclick="App.openDeck(this.dataset.tahap, this.dataset.kat, this.dataset.sub, 'ALL')"
-                        class="py-2 px-2.5 rounded-xl border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50">
-                        Semua
-                      </button>
-                    ` : ''}
-                  </div>
-                </div>
-              `;
-            }).join('')}
+    // Cari modul pertama yang belum tuntas sebagai rekomendasi "Lanjutkan Belajar"
+    const nextModule = ordered.find(d => Number(d.unanswered_count || 0) > 0);
+
+    // Kelompokkan per Fase agar tampil seperti roadmap belajar
+    const byFase = {};
+    ordered.forEach((item) => {
+      if (!byFase[item.plan_fase]) byFase[item.plan_fase] = [];
+      byFase[item.plan_fase].push(item);
+    });
+
+    const titleText = tahap === 'SKB'
+      ? `Study Plan SKB: ${this.profile?.jabatan || 'Formasi'} (${this.profile?.instansi || ''})`
+      : 'Study Plan SKD Nasional (Urutan Terstruktur)';
+
+    root.innerHTML = `
+      <div class="fade-in space-y-6">
+        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <button onclick="App.renderLearnSelector()" class="text-xs font-bold text-indigo-600 hover:underline mb-2 inline-block">
+            &larr; Ganti Jalur Belajar (SKD / SKB)
+          </button>
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+              <h1 class="text-xl font-extrabold text-slate-900">${this.escapeHtml(titleText)}</h1>
+              <p class="text-xs text-slate-500 mt-1">
+                Total ${totalAll} soal tersedia &bull; <strong>${pctAll}% selesai (${doneAll}/${totalAll})</strong> &bull; Sisa ${unansAll} soal belum dikerjakan.
+              </p>
+            </div>
+            ${nextModule ? `
+              <button
+                data-t="${this.escapeHtml(nextModule.tahap)}"
+                data-k="${this.escapeHtml(nextModule.kategori)}"
+                data-s="${this.escapeHtml(nextModule.sub_kategori)}"
+                onclick="App.openDeck(this.dataset.t, this.dataset.k, this.dataset.s, 'UNANSWERED')"
+                class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-extrabold hover:bg-indigo-700 shadow-sm shrink-0">
+                Lanjutkan Langkah ${nextModule.plan_step}: ${this.escapeHtml(nextModule.sub_kategori)} &rarr;
+              </button>
+            ` : `<span class="px-4 py-2 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-extrabold">Semua Modul Tuntas 100%!</span>`}
           </div>
-        </section>
-      `;
-    }).join('');
+
+          <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden mt-4">
+            <div class="h-full ${pctAll === 100 ? 'bg-emerald-500' : 'bg-indigo-600'} rounded-full transition-all" style="width:${pctAll}%"></div>
+          </div>
+        </div>
+
+        <div id="drill-container">
+          ${ordered.length === 0
+            ? `<div class="bg-white p-8 rounded-2xl border border-slate-200 text-center text-sm text-slate-500">Belum ada modul soal tersedia untuk jalur ini.</div>`
+            : Object.entries(byFase).map(([fase, items]) => `
+                <section class="mb-7">
+                  <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-500 mb-3">${this.escapeHtml(fase)}</h2>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    ${items.map(d => {
+                      const total = Number(d.total_soal || 0);
+                      const unans = Number(d.unanswered_count || 0);
+                      const fresh = Number(d.new_unanswered_count || 0);
+                      const wrong = Number(d.wrong_count || 0);
+                      const done = Math.max(0, total - unans);
+                      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+                      const isRecommended = nextModule && nextModule.plan_step === d.plan_step;
+
+                      return `
+                        <div class="bg-white p-5 rounded-2xl border ${isRecommended ? 'border-indigo-500 ring-2 ring-indigo-100' : 'border-slate-200'} shadow-sm flex flex-col justify-between">
+                          <div>
+                            <div class="flex items-start justify-between gap-2">
+                              <div>
+                                <span class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600">Langkah ${d.plan_step} &bull; ${this.escapeHtml(d.kategori)}</span>
+                                <h3 class="font-bold text-slate-900 text-sm mt-0.5">${this.escapeHtml(d.sub_kategori)}</h3>
+                              </div>
+                              ${fresh > 0
+                                ? `<span class="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">+${fresh} BARU</span>`
+                                : (unans === 0 ? `<span class="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">100%</span>` : '')}
+                            </div>
+
+                            <div class="mt-3">
+                              <div class="flex justify-between text-[11px] font-semibold text-slate-500 mb-1">
+                                <span>Tersedia ${total} soal (${done} selesai)</span>
+                                <span class="text-slate-800 font-bold">${pct}%</span>
+                              </div>
+                              <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                                <div class="h-full ${pct === 100 ? 'bg-emerald-500' : 'bg-indigo-600'} rounded-full" style="width:${pct}%"></div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div class="mt-4 flex flex-wrap gap-2">
+                            <button
+                              data-t="${this.escapeHtml(d.tahap)}"
+                              data-k="${this.escapeHtml(d.kategori)}"
+                              data-s="${this.escapeHtml(d.sub_kategori)}"
+                              onclick="App.openDeck(this.dataset.t, this.dataset.k, this.dataset.s, 'UNANSWERED')"
+                              class="flex-1 py-2 px-3 rounded-xl text-xs font-bold transition ${unans > 0 ? 'bg-indigo-600 text-white hover:bg-indigo-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                              ${unans > 0 ? `Kerjakan Baru (${unans})` : 'Cek Update Baru'}
+                            </button>
+                            ${wrong > 0 ? `
+                              <button
+                                data-t="${this.escapeHtml(d.tahap)}"
+                                data-k="${this.escapeHtml(d.kategori)}"
+                                data-s="${this.escapeHtml(d.sub_kategori)}"
+                                onclick="App.openDeck(this.dataset.t, this.dataset.k, this.dataset.s, 'WRONG')"
+                                class="py-2 px-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-100">
+                                Salah (${wrong})
+                              </button>
+                            ` : ''}
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </section>
+              `).join('')
+          }
+        </div>
+      </div>
+    `;
+  },
+
+  startQuickDrill(tahap, kategori, subKategori) {
+    this.navigate('learn');
+    setTimeout(async () => {
+      await this.renderStudyPlan(tahap || 'SKD');
+      this.openDeck(tahap || 'SKD', kategori, subKategori, 'UNANSWERED');
+    }, 40);
+  },
+
+  startSkbDrill() {
+    this.navigate('learn');
+    setTimeout(() => this.renderStudyPlan('SKB'), 40);
   },
 
   async openDeck(tahap, kategori, subKategori, statusFilter = 'UNANSWERED') {
-    this._activeDeck = { tahap, kategori, subKategori, statusFilter };
-    const container = document.getElementById('drill-container');
+    const container = document.getElementById('drill-container') || document.getElementById('app-root');
     if (!container) return;
-    container.innerHTML = `<div class="text-sm text-slate-500 text-center py-8">Memuat soal kelompok ${this.escapeHtml(subKategori)}...</div>`;
+    container.innerHTML = `<div class="text-sm text-slate-500 text-center py-8">Memuat soal modul ${this.escapeHtml(subKategori)}...</div>`;
 
-    const kesulitan = document.getElementById('f-kesulitan')?.value || null;
-    const tahunVal = document.getElementById('f-tahun')?.value;
-    const tahun = tahunVal ? parseInt(tahunVal, 10) : null;
     const targetInstansi = (tahap === 'SKB' && this.profile) ? this.profile.instansi : null;
-
-    let questions = [];
-    if (this.isDemo) {
-      const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
-      questions = (window.DEMO_QUESTIONS || []).filter((q) => {
-        if (q.tahap !== tahap || q.kategori !== kategori || q.sub_kategori !== subKategori) return false;
-        if (kesulitan && q.kesulitan !== kesulitan) return false;
-        if (tahun && q.tahun_edisi !== tahun) return false;
-        if (targetInstansi && q.target_instansi && q.target_instansi.toLowerCase() !== targetInstansi.toLowerCase()) return false;
-        if (statusFilter === 'UNANSWERED' && qHist[q.id]) return false;
-        if (statusFilter === 'WRONG' && (!qHist[q.id] || qHist[q.id].is_correct)) return false;
-        return true;
-      }).map(q => ({ ...q, is_new: true }));
-    } else {
-      const excludeIds = !this.user
-        ? (statusFilter === 'WRONG' ? this.getLocalWrongUuidList() : this.getLocalAnsweredUuidList())
-        : null;
-
-      if (!this.user && statusFilter === 'WRONG' && (!excludeIds || excludeIds.length === 0)) {
-        questions = [];
-      } else {
-        const { data, error } = await this.supabase.rpc('get_study_questions', {
-          p_tahap: tahap,
-          p_kategori: kategori,
-          p_sub_kategori: subKategori,
-          p_kesulitan: kesulitan,
-          p_tahun: tahun,
-          p_status_filter: statusFilter,
-          p_instansi: targetInstansi,
-          p_exclude_ids: (excludeIds && excludeIds.length > 0) ? excludeIds : null,
-          p_limit: 20
-        });
-        if (!error && Array.isArray(data)) questions = data;
-      }
-    }
+    const questions = await this.fetchStudyQuestions({
+      tahap,
+      kategori,
+      subKategori,
+      kesulitan: null,
+      tahun: null,
+      statusFilter,
+      targetInstansi,
+      limit: 20
+    });
 
     const modeBadge = statusFilter === 'UNANSWERED'
       ? 'Hanya Soal Baru / Belum Dikerjakan'
       : statusFilter === 'WRONG'
         ? 'Ulangi Soal Pernah Salah'
-        : 'Seluruh Soal di Kelompok Ini';
+        : 'Seluruh Soal di Modul Ini';
 
     const headerHtml = `
       <div class="bg-slate-900 text-white p-5 rounded-2xl mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <button onclick="App.loadDrillGroups()" class="text-xs font-semibold text-indigo-300 hover:text-white mb-1 inline-block">
-            &larr; Kembali ke Katalog Kelompok Bank Soal
+          <button onclick="App.renderStudyPlan('${this.escapeHtml(tahap)}')" class="text-xs font-semibold text-indigo-300 hover:text-white mb-1 inline-block">
+            &larr; Kembali ke Study Plan ${this.escapeHtml(tahap)}
           </button>
           <h2 class="text-lg font-extrabold">${this.escapeHtml(kategori)} — ${this.escapeHtml(subKategori)}</h2>
           <p class="text-xs text-slate-300 mt-0.5">${this.escapeHtml(modeBadge)} &bull; ${questions.length} soal ditampilkan</p>
@@ -1172,14 +1284,14 @@ const App = {
         <div class="bg-white p-10 rounded-2xl border border-slate-200 text-center space-y-3">
           <div class="text-2xl">&#10004;</div>
           <p class="text-base font-extrabold text-slate-900">
-            ${statusFilter === 'UNANSWERED' ? 'Semua soal di kelompok ini sudah pernah kamu kerjakan!' : 'Tidak ada soal pada filter ini.'}
+            ${statusFilter === 'UNANSWERED' ? 'Semua soal pada modul ini sudah tuntas kamu kerjakan!' : 'Tidak ada soal pada filter ini.'}
           </p>
           <p class="text-xs text-slate-500 max-w-md mx-auto">
-            Saat crawler harian menambahkan soal baru ke kelompok ini, soal tersebut akan otomatis muncul di sini dengan label <strong>BARU</strong>.
+            Saat crawler harian menambahkan soal baru ke modul ini, soal tersebut otomatis muncul di sini dengan label <strong>BARU</strong>.
           </p>
           <div class="flex justify-center gap-2 pt-2">
-            <button onclick="App.loadDrillGroups()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">
-              &larr; Pilih Kelompok Lain
+            <button onclick="App.renderStudyPlan('${this.escapeHtml(tahap)}')" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">
+              &larr; Lanjut ke Modul Berikutnya
             </button>
             <button data-t="${this.escapeHtml(tahap)}" data-k="${this.escapeHtml(kategori)}" data-s="${this.escapeHtml(subKategori)}"
               onclick="App.openDeck(this.dataset.t, this.dataset.k, this.dataset.s, 'ALL')"
@@ -1192,7 +1304,197 @@ const App = {
       return;
     }
 
-    container.innerHTML = headerHtml + questions.map((q, idx) => `
+    container.innerHTML = headerHtml + this.renderQuestionCardsHtml(questions);
+    this._drillCache = Object.fromEntries(questions.map(q => [q.id, q]));
+  },
+
+  // ==========================================================================
+  // 2B. BANK SOAL — EKSPLORASI BEBAS & 6 FILTER LENGKAP
+  // ==========================================================================
+  renderBankSoal() {
+    const root = document.getElementById('app-root');
+    root.innerHTML = `
+      <div class="fade-in space-y-6">
+        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h1 class="text-xl font-extrabold text-slate-900">Bank Soal Lengkap (Eksplorasi & Filter)</h1>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Cari dan latih soal secara bebas berdasarkan tahap, kategori, sub-kategori, tingkat kesulitan, edisi tahun, dan status pengerjaan.
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+            <select id="b-tahap" onchange="App.syncBankCategoryOptions()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="SKD" selected>Tahap: SKD</option>
+              <option value="SKB">Tahap: SKB Formasi</option>
+            </select>
+            <select id="b-kategori" onchange="App.syncBankSubCategoryOptions()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm"></select>
+            <select id="b-subkategori" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="">Semua Sub-Kategori</option>
+            </select>
+            <select id="b-kesulitan" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="">Semua Kesulitan</option>
+              <option value="Mudah">Mudah</option>
+              <option value="Sedang">Sedang</option>
+              <option value="Sulit">Sulit</option>
+            </select>
+            <select id="b-tahun" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="">Semua Edisi</option>
+              <option value="2026">Edisi 2026</option>
+              <option value="2025">Edisi 2025</option>
+            </select>
+            <select id="b-status" class="px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="ALL" selected>Semua Soal</option>
+              <option value="UNANSWERED">Belum Dikerjakan</option>
+              <option value="WRONG">Pernah Salah</option>
+            </select>
+          </div>
+
+          <div class="mt-3 flex justify-end">
+            <button onclick="App.loadBankQuestions()" class="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">
+              Terapkan Filter & Tampilkan Soal
+            </button>
+          </div>
+        </div>
+
+        <div id="bank-container"></div>
+      </div>
+    `;
+    this.syncBankCategoryOptions();
+    this.loadBankQuestions();
+  },
+
+  syncBankCategoryOptions() {
+    const tahap = document.getElementById('b-tahap')?.value || 'SKD';
+    const katEl = document.getElementById('b-kategori');
+    if (!katEl) return;
+
+    if (tahap === 'SKD') {
+      katEl.innerHTML = `
+        <option value="">Semua Kategori SKD</option>
+        <option value="TWK">TWK</option>
+        <option value="TIU">TIU</option>
+        <option value="TKP">TKP</option>
+      `;
+    } else {
+      const userRumpun = this.profile?.rumpun_skb || 'Pranata Komputer';
+      const allRumpun = ['Pranata Komputer', 'Analis Kebijakan', 'Auditor', 'Tenaga Kesehatan', 'Guru / Pendidik', 'Analis Hukum'];
+      katEl.innerHTML = `<option value="">Semua Rumpun SKB</option>` + allRumpun.map(r =>
+        `<option value="${r}" ${r === userRumpun ? 'selected' : ''}>SKB: ${r}</option>`
+      ).join('');
+    }
+    this.syncBankSubCategoryOptions();
+  },
+
+  async syncBankSubCategoryOptions() {
+    const tahap = document.getElementById('b-tahap')?.value || 'SKD';
+    const kategori = document.getElementById('b-kategori')?.value || '';
+    const subEl = document.getElementById('b-subkategori');
+    if (!subEl) return;
+
+    let subs = [];
+    if (!this.isDemo && this.supabase) {
+      const { data, error } = await this.supabase.rpc('get_question_subcategories', {
+        p_tahap: tahap,
+        p_kategori: kategori || null
+      });
+      if (!error && Array.isArray(data)) subs = data.map(r => r.sub_kategori);
+    }
+
+    if (subs.length === 0) {
+      subs = [...new Set(
+        (window.DEMO_QUESTIONS || [])
+          .filter(q => q.tahap === tahap && (!kategori || q.kategori === kategori))
+          .map(q => q.sub_kategori)
+      )];
+    }
+
+    subEl.innerHTML = `<option value="">Semua Sub-Kategori</option>` +
+      subs.map(s => `<option value="${this.escapeHtml(s)}">${this.escapeHtml(s)}</option>`).join('');
+  },
+
+  async loadBankQuestions() {
+    const container = document.getElementById('bank-container');
+    if (!container) return;
+    container.innerHTML = `<div class="text-sm text-slate-500 text-center py-8">Memuat bank soal...</div>`;
+
+    const tahap = document.getElementById('b-tahap')?.value || null;
+    const kategori = document.getElementById('b-kategori')?.value || null;
+    const subKategori = document.getElementById('b-subkategori')?.value || null;
+    const kesulitan = document.getElementById('b-kesulitan')?.value || null;
+    const tahunVal = document.getElementById('b-tahun')?.value;
+    const tahun = tahunVal ? parseInt(tahunVal, 10) : null;
+    const statusFilter = document.getElementById('b-status')?.value || 'ALL';
+    const targetInstansi = (tahap === 'SKB' && this.profile) ? this.profile.instansi : null;
+
+    const questions = await this.fetchStudyQuestions({
+      tahap,
+      kategori,
+      subKategori,
+      kesulitan,
+      tahun,
+      statusFilter,
+      targetInstansi,
+      limit: 30
+    });
+
+    if (questions.length === 0) {
+      container.innerHTML = `
+        <div class="bg-white p-8 rounded-2xl border border-slate-200 text-center">
+          <p class="text-sm font-semibold text-slate-700">Tidak ada soal yang cocok dengan filter tersebut.</p>
+          <p class="text-xs text-slate-500 mt-1">Coba longgarkan filter Status atau Kesulitan.</p>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = `<div class="text-xs font-semibold text-slate-500 mb-3">Menampilkan ${questions.length} soal dari Bank Soal:</div>` +
+      this.renderQuestionCardsHtml(questions);
+    this._drillCache = Object.fromEntries(questions.map(q => [q.id, q]));
+  },
+
+  async fetchStudyQuestions({ tahap, kategori, subKategori, kesulitan, tahun, statusFilter, targetInstansi, limit = 20 }) {
+    if (this.isDemo) {
+      const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
+      return (window.DEMO_QUESTIONS || []).filter((q) => {
+        if (tahap && q.tahap !== tahap) return false;
+        if (kategori && q.kategori !== kategori) return false;
+        if (subKategori && q.sub_kategori !== subKategori) return false;
+        if (kesulitan && q.kesulitan !== kesulitan) return false;
+        if (tahun && q.tahun_edisi !== tahun) return false;
+        if (targetInstansi && q.target_instansi && q.target_instansi.toLowerCase() !== targetInstansi.toLowerCase()) return false;
+        if (statusFilter === 'UNANSWERED' && qHist[q.id]) return false;
+        if (statusFilter === 'WRONG' && (!qHist[q.id] || qHist[q.id].is_correct)) return false;
+        return true;
+      }).slice(0, limit).map(q => ({ ...q, is_new: true }));
+    }
+
+    const excludeIds = !this.user
+      ? (statusFilter === 'WRONG' ? this.getLocalWrongUuidList() : this.getLocalAnsweredUuidList())
+      : null;
+
+    if (!this.user && statusFilter === 'WRONG' && (!excludeIds || excludeIds.length === 0)) {
+      return [];
+    }
+
+    const { data, error } = await this.supabase.rpc('get_study_questions', {
+      p_tahap: tahap,
+      p_kategori: kategori,
+      p_sub_kategori: subKategori,
+      p_kesulitan: kesulitan,
+      p_tahun: tahun,
+      p_status_filter: statusFilter,
+      p_instansi: targetInstansi,
+      p_exclude_ids: (excludeIds && excludeIds.length > 0) ? excludeIds : null,
+      p_limit: limit
+    });
+    return (!error && Array.isArray(data)) ? data : [];
+  },
+
+  renderQuestionCardsHtml(questions) {
+    return questions.map((q, idx) => `
       <div class="bg-white p-6 rounded-2xl border border-slate-200 mb-4 shadow-sm" id="drill-card-${q.id}">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div class="flex flex-wrap items-center gap-2">
@@ -1227,8 +1529,6 @@ const App = {
         <div id="drill-feedback-${q.id}" class="hidden mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm"></div>
       </div>
     `).join('');
-
-    this._drillCache = Object.fromEntries(questions.map(q => [q.id, q]));
   },
 
   async answerDrill(questionId, selectedId) {

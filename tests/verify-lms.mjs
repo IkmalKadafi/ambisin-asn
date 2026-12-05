@@ -109,7 +109,28 @@ assert.ok(!gasCode.includes('resolution=merge-duplicates'), 'GAS sync tidak bole
 const crawlerCode = fs.readFileSync(path.join(rootDir, 'crawler/main.py'), 'utf8');
 assert.ok(crawlerCode.includes('fetch_existing_from_staging_sheet'), 'Crawler wajib cek redundansi ke Staging_Review sekaligus Supabase');
 
+// 6b. Verifikasi urutan otomatis Study Plan SKD (seragam) & SKB (adaptif formasi)
+const skdOrdered = App.orderGroupsByStudyPlan('SKD', [
+  { kategori: 'TKP', sub_kategori: 'TIK', total_soal: 1 },
+  { kategori: 'TIU', sub_kategori: 'Deret Angka', total_soal: 1 },
+  { kategori: 'TWK', sub_kategori: 'Pilar Negara', total_soal: 2 }
+]);
+assert.deepEqual(skdOrdered.map(x => x.sub_kategori), ['Pilar Negara', 'Deret Angka', 'TIK'], 'Study Plan SKD wajib terurut TWK -> TIU -> TKP');
+
+App.profile = { jabatan: 'Pranata Komputer', rumpun_skb: 'Pranata Komputer', instansi: 'Kementerian Komdigi' };
+const skbOrdered = App.orderGroupsByStudyPlan('SKB', [
+  { kategori: 'Pranata Komputer', sub_kategori: 'Keamanan Informasi & SPBE', total_soal: 1 },
+  { kategori: 'Pranata Komputer', sub_kategori: 'Jaringan & Infrastruktur', total_soal: 1 },
+  { kategori: 'Pranata Komputer', sub_kategori: 'Basis Data & SQL', total_soal: 1 }
+]);
+assert.deepEqual(
+  skbOrdered.map(x => x.sub_kategori),
+  ['Jaringan & Infrastruktur', 'Basis Data & SQL', 'Keamanan Informasi & SPBE'],
+  'Study Plan SKB wajib terurut Fondasi -> Inti -> Spesifik Instansi sesuai formasi'
+);
+
 for (const rel of [
+  'wrangler.jsonc',
   'supabase/schema.sql',
   'supabase/seed.sql',
   'gas/SyncToSupabase.gs',
