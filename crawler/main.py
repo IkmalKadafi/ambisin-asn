@@ -1,11 +1,16 @@
 """
-AMBISINASN - Daily Crawler, Sanitizer, Quality Gate & 2-Layer Deduplicator
-Fitur sesuai PRD:
-1. Incremental Crawl (`crawl_logs.json` via ETag / Last-Modified / Content SHA-256 + Auto-Pause 3x gagal)
-2. Raw Text Snapshot (`raw_cache/`) & `--replay-from` untuk debug tanpa crawl ulang
-3. Sanitasi HTML & Automated Quality Gate (5 opsi unik, deteksi missing gambar, TKP 1-5, konflik kunci-pembahasan)
-4. Deduplikasi 2 Lapis terhadap Bank Soal Live Supabase (SHA-256 + TF-IDF Cosine Similarity >= 0.80)
-5. Batch AI Formatter dengan retry backoff (Gemini Free Tier) -> Push ke Google Sheets `Staging_Review`
+AMBISINASN - Daily Crawler, Discovery, Sanitizer, Quality Gate & 3-Source Deduplicator
+Fitur lengkap:
+1. Auto-Discovery (`type: "tag_index"`) + Direct Article (`type: "article"`)
+2. Incremental Crawl (`crawl_logs.json` via ETag / Last-Modified / Content SHA-256 + Auto-Pause 3x gagal)
+3. Raw Text Snapshot (`raw_cache/`) & `--replay-from` untuk debug tanpa crawl ulang
+4. Sanitasi HTML anti-XSS & Automated Quality Gate (5 opsi unik, cek missing gambar, bobot TKP 1-5, konflik kunci-pembahasan)
+5. Deduplikasi 2 Lapis (SHA-256 + TF-IDF Cosine >= 0.80) terhadap 3 SUMBER sekaligus:
+   - Supabase `public.questions` (Bank Soal Live)
+   - Supabase `public.question_staging` (Antrean Review Cloud)
+   - Google Sheets `Staging_Review` (Antrean Review Spreadsheet)
+   + Intra-batch dedup!
+6. Strict Append-Only Output ke Supabase `question_staging` (ignore-duplicates) & Google Sheets `Staging_Review`
 """
 
 import argparse
@@ -30,6 +35,7 @@ CRAWL_LOGS_FILE = BASE_DIR / "crawl_logs.json"
 DRY_RUN_OUTPUT = BASE_DIR / "dry_run_output.json"
 RAW_CACHE_DIR = BASE_DIR / "raw_cache"
 
+USER_AGENT = "Mozilla/5.0 (compatible; AmbisinASN-EduBot/1.0)"
 VISUAL_KEYWORDS = (
     "gambar di bawah",
     "gambar di atas",
@@ -41,7 +47,6 @@ VISUAL_KEYWORDS = (
 
 
 def sanitize_plain_text(value: str) -> str:
-    """Bersihkan seluruh tag HTML berbahaya dan normalisasi entitas untuk mencegah XSS."""
     if not value:
         return ""
     soup = BeautifulSoup(str(value), "html.parser")
@@ -73,12 +78,11 @@ def save_json(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def fetch_existing_from_supabase() -> list[dict]:
-    """Tarik seluruh soal aktif dari Supabase menggunakan Range pagination (mengatasi limit default 1000 baris PostgREST)."""
+def fetch_supabase_table_for_dedup(table_name: str, extra_filter: str = "") -> list[dict]:
+    """Tarik seluruh baris dari tabel Supabase menggunakan Range pagination (bebas limit 1000 baris)."""
     supa_url = os.getenv("SUPABASE_URL", "").rstrip("/")
     supa_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
     if not supa_url or not supa_key:
-        print("[INFO] SUPABASE_URL/SERVICE_ROLE_KEY tidak diset; deduplikasi hanya terhadap batch saat ini.")
         return []
 
     all_rows: list[dict] = []
@@ -87,8 +91,9 @@ def fetch_existing_from_supabase() -> list[dict]:
 
     try:
         while offset < 50000:
+            query = f"select=id,hash_teks,pertanyaan&order=created_at.asc{extra_filter}"
             resp = requests.get(
-                f"{supa_url}/rest/v1/questions?select=id,hash_teks,pertanyaan&is_active=eq.true&order=created_at.asc",
+                f"{supa_url}/rest/v1/{table_name}?{query}",
                 headers={
                     "apikey": supa_key,
                     "Authorization": f"Bearer {supa_key}",
@@ -96,7 +101,7 @@ def fetch_existing_from_supabase() -> list[dict]:
                 },
                 timeout=20,
             )
-            if resp.status_code == 416:  # Range Not Satisfiable = habis
+            if resp.status_code == 416:
                 break
             resp.raise_for_status()
             batch = resp.json()
@@ -107,11 +112,18 @@ def fetch_existing_from_supabase() -> list[dict]:
                 break
             offset += page_size
 
-        print(f"[OK] Berhasil menarik {len(all_rows)} soal aktif dari Supabase untuk acuan deduplikasi.")
+        print(f"[OK] Menarik {len(all_rows)} baris dari Supabase `{table_name}` untuk deduplikasi.")
         return all_rows
     except requests.RequestException as exc:
-        print(f"[WARN] Gagal menarik bank soal Supabase: {exc}")
+        print(f"[WARN] Gagal menarik `{table_name}` dari Supabase: {exc}")
         return all_rows
+
+
+def fetch_existing_from_supabase() -> list[dict]:
+    return (
+        fetch_supabase_table_for_dedup("questions", "&is_active=eq.true")
+        + fetch_supabase_table_for_dedup("question_staging")
+    )
 
 
 def fetch_existing_from_staging_sheet() -> list[dict]:
@@ -135,30 +147,63 @@ def fetch_existing_from_staging_sheet() -> list[dict]:
         for idx, r in enumerate(rows[1:], start=2):
             if len(r) >= 9 and r[8].strip():
                 items.append({
-                    "id": f"staging_row_{idx}",
+                    "id": f"sheet_row_{idx}",
                     "hash_teks": r[1].strip() if len(r) > 1 else "",
                     "pertanyaan": r[8].strip(),
                 })
-        print(f"[OK] Berhasil menarik {len(items)} soal dari Staging_Review untuk acuan deduplikasi.")
+        print(f"[OK] Menarik {len(items)} soal dari Google Sheets `Staging_Review` untuk deduplikasi.")
         return items
     except Exception as exc:
         print(f"[WARN] Gagal menarik Staging_Review: {exc}")
         return []
 
 
-def fetch_incremental(source: dict, logs: dict, snapshot_dir: Path) -> str | None:
-    url = source["url"]
+def discover_article_urls(source: dict, logs: dict) -> list[str]:
+    """Temukan artikel soal CPNS baru dari halaman tag/index terbuka yang belum pernah di-crawl."""
+    index_url = source["url"]
+    link_re = re.compile(source["link_pattern"], re.IGNORECASE)
+    kw_re = re.compile(source.get("keyword_pattern", "soal"), re.IGNORECASE)
+    max_new = int(source.get("max_new_articles_per_run", 3))
+
+    try:
+        resp = requests.get(index_url, headers={"User-Agent": USER_AGENT}, timeout=25)
+        resp.raise_for_status()
+    except requests.RequestException as exc:
+        print(f"[ERROR] Gagal fetch index {index_url}: {exc}")
+        return []
+
+    raw_links = re.findall(r'href=["\'](https?://[^"\']+)["\']', resp.text, flags=re.IGNORECASE)
+    candidates: list[str] = []
+    seen = set()
+    for link in raw_links:
+        clean_link = link.split("#")[0].split("?")[0]
+        if clean_link in seen:
+            continue
+        if link_re.fullmatch(clean_link) and kw_re.search(clean_link):
+            seen.add(clean_link)
+            entry = logs.get(clean_link, {})
+            if entry.get("last_success_at") or entry.get("status") == "PAUSED":
+                continue
+            candidates.append(clean_link)
+            if len(candidates) >= max_new:
+                break
+
+    print(f"[DISCOVER] {source['name']}: ditemukan {len(candidates)} artikel baru untuk diproses.")
+    return candidates
+
+
+def fetch_incremental(url: str, frequency: str, logs: dict, snapshot_dir: Path) -> str | None:
     entry = logs.get(url, {"consecutive_failures": 0})
 
     if entry.get("status") == "PAUSED":
-        print(f"[SKIP] {url} berstatus PAUSED karena 3x gagal berturut-turut.")
+        print(f"[SKIP] {url} berstatus PAUSED (3x gagal berturut-turut).")
         return None
 
-    if source.get("frequency") == "ONCE" and entry.get("last_success_at"):
-        print(f"[SKIP] {url} dilewati karena frequency=ONCE dan sudah pernah sukses.")
+    if frequency == "ONCE" and entry.get("last_success_at"):
+        print(f"[SKIP] {url} sudah pernah sukses di-crawl (ONCE).")
         return None
 
-    headers = {"User-Agent": "AmbisinASN-EducationalBot/1.0"}
+    headers = {"User-Agent": USER_AGENT}
     if entry.get("etag"):
         headers["If-None-Match"] = entry["etag"]
     if entry.get("last_modified"):
@@ -181,7 +226,7 @@ def fetch_incremental(source: dict, logs: dict, snapshot_dir: Path) -> str | Non
         return None
 
     soup = BeautifulSoup(resp.text, "html.parser")
-    for tag in soup(["script", "style", "nav", "footer", "header", "aside", "noscript"]):
+    for tag in soup(["script", "style", "nav", "footer", "header", "aside", "noscript", "form"]):
         tag.decompose()
     main_text = soup.get_text(separator="\n", strip=True)
 
@@ -190,10 +235,9 @@ def fetch_incremental(source: dict, logs: dict, snapshot_dir: Path) -> str | Non
         print(f"[SKIP HASH] Konten utama {url} tidak berubah.")
         return None
 
-    # Simpan snapshot mentah untuk fitur Replay Debug (PRD 5.5)
     slug = hashlib.md5(url.encode("utf-8")).hexdigest()[:12]
     snapshot_dir.mkdir(parents=True, exist_ok=True)
-    (snapshot_dir / f"{slug}.txt").write_text(main_text, encoding="utf-8")
+    (snapshot_dir / f"{slug}.txt").write_text(f"SOURCE_URL: {url}\n\n{main_text}", encoding="utf-8")
 
     logs[url] = {
         "etag": resp.headers.get("ETag"),
@@ -206,8 +250,7 @@ def fetch_incremental(source: dict, logs: dict, snapshot_dir: Path) -> str | Non
     return main_text
 
 
-def sanitize_and_validate_item(item: dict) -> tuple[bool, str, dict]:
-    """Sanitasi teks & jalankan Quality Gate berlapis sesuai PRD 5.2."""
+def sanitize_and_validate_item(item: dict, source_url: str = "") -> tuple[bool, str, dict]:
     pertanyaan = sanitize_plain_text(item.get("pertanyaan", ""))
     pembahasan = sanitize_plain_text(item.get("pembahasan", ""))
     tahap = sanitize_plain_text(item.get("tahap", "SKD")).upper()
@@ -286,22 +329,20 @@ def sanitize_and_validate_item(item: dict) -> tuple[bool, str, dict]:
         "kunci_atau_bobot": kunci_clean,
         "pembahasan": pembahasan,
         "quality_score": quality_score,
+        "source_url": source_url,
     }
     return True, status, cleaned_item
 
 
 def check_duplicates(new_items: list[dict], existing_questions: list[dict]) -> list[dict]:
-    """Deduplikasi 2 lapis: SHA-256 identik + TF-IDF Cosine Similarity >= 0.80 (terhadap Supabase & antar-batch baru)."""
+    """Deduplikasi 2 lapis: SHA-256 identik + TF-IDF Cosine >= 0.80 (lintas 3 sumber & intra-batch)."""
     existing_hashes = {q["hash_teks"] for q in existing_questions if q.get("hash_teks")}
-
-    # Pastikan indeks corpus selalu 1:1 dengan ID soal (mencegah bug IndexError / salah ID)
     corpus_refs: list[tuple[str, str]] = []
     for q in existing_questions:
         norm = normalize_for_dedup(q.get("pertanyaan") or "")
         if norm:
             corpus_refs.append((str(q.get("id", "live")), norm))
 
-    # 1. Filter SHA-256 identik terlebih dahulu
     unique_new: list[dict] = []
     for item in new_items:
         h = compute_sha256(item["pertanyaan"])
@@ -315,7 +356,6 @@ def check_duplicates(new_items: list[dict], existing_questions: list[dict]) -> l
     if not unique_new:
         return []
 
-    # 2. Gabungkan corpus existing + batch baru untuk deteksi near-duplicate baik lintas-DB maupun intra-batch
     new_norms = [normalize_for_dedup(it["pertanyaan"]) for it in unique_new]
     all_docs = [text for _, text in corpus_refs] + new_norms
     n_existing = len(corpus_refs)
@@ -330,7 +370,6 @@ def check_duplicates(new_items: list[dict], existing_questions: list[dict]) -> l
         row_idx = n_existing + i
         if row_idx == 0:
             continue
-        # Bandingkan terhadap seluruh soal existing + soal baru yang sudah diproses sebelumnya di batch ini
         sims = cosine_similarity(tfidf_matrix[row_idx : row_idx + 1], tfidf_matrix[:row_idx])[0]
         max_idx = int(sims.argmax())
         max_sim = float(sims[max_idx])
@@ -361,18 +400,19 @@ def format_with_gemini_batches(raw_text: str) -> list[dict]:
             "dari teks berikut ke dalam JSON array murni.\n"
             "Aturan ketat setiap objek JSON:\n"
             "- tahap: 'SKD' atau 'SKB'\n"
-            "- kategori: 'TWK', 'TIU', 'TKP' (untuk SKD), atau nama jabatan seperti 'Pranata Komputer'/'Analis Kebijakan'/'Auditor' (untuk SKB)\n"
-            "- sub_kategori: topik spesifik soal\n"
+            "- kategori: 'TWK', 'TIU', 'TKP' (untuk SKD), atau nama jabatan ('Pranata Komputer'|'Analis Kebijakan'|'Auditor'|'Tenaga Kesehatan'|'Guru / Pendidik'|'Analis Hukum') untuk SKB\n"
+            "- sub_kategori: gunakan nama standar bila cocok (TWK: 'Pilar Negara'|'Nasionalisme'|'Bela Negara'|'Integritas'|'Bahasa Indonesia'; TIU: 'Analogi Verbal'|'Silogisme'|'Penalaran Analitis'|'Deret Angka'|'Perbandingan Kuantitatif'|'Figural Serial'; TKP: 'Pelayanan Publik'|'Profesionalisme'|'Jejaring Kerja'|'TIK'|'Sosial Budaya'|'Anti-Radikalisme')\n"
             "- kesulitan: 'Mudah' | 'Sedang' | 'Sulit'\n"
             "- tahun_edisi: angka tahun (default 2026)\n"
-            "- target_instansi: kosong '' jika umum, atau nama instansi spesifik jika soal khusus instansi tertentu\n"
+            "- target_instansi: kosong '' jika umum, atau nama instansi spesifik jika khusus instansi tertentu\n"
             "- pertanyaan: teks soal bersih tanpa nomor urut\n"
             "- opsi_json: array tepat 5 objek [{'id':'a','text':'...'}, ..., {'id':'e','text':'...'}]\n"
             "- kunci_atau_bobot: {'kunci':'b'} untuk TWK/TIU/SKB, atau bobot unik 1..5 {'a':5,'b':3,'c':4,'d':1,'e':2} untuk TKP\n"
-            "- pembahasan: penjelasan logis dan ringkas\n"
+            "- pembahasan: penjelasan logis dan ringkas (jika sumber tidak memberi pembahasan lengkap, tuliskan pembahasan akademis yang akurat)\n"
             "- quality_score: skor kualitas 0-100 berdasarkan kelengkapan & kejelasan soal\n"
             "- key_explanation_conflict: true jika kesimpulan pembahasan bertentangan dengan kunci jawaban, selain itu false\n"
-            "Balas HANYA JSON array valid tanpa markdown tambahan.\n\nTEKS SUMBER:\n" + chunk
+            "Balas HANYA JSON array valid tanpa markdown tambahan. Jika tidak ada soal valid di teks, balas [].\n\nTEKS SUMBER:\n"
+            + chunk
         )
 
         for attempt in range(3):
@@ -384,24 +424,74 @@ def format_with_gemini_batches(raw_text: str) -> list[dict]:
                     all_parsed.extend(parsed)
                 break
             except Exception as exc:
-                wait_sec = 5 * (attempt + 1)
-                print(f"[WARN] Gemini batch gagal (percobaan {attempt + 1}/3): {exc}. Menunggu {wait_sec}d...")
+                wait_sec = 6 * (attempt + 1)
+                print(f"[WARN] Gemini batch gagal ({attempt + 1}/3): {exc}. Menunggu {wait_sec}d...")
                 time.sleep(wait_sec)
 
-        time.sleep(3)
+        time.sleep(4)
 
     return all_parsed
 
 
+def push_to_supabase_staging(items: list[dict]) -> None:
+    """Strict Append-Only ke tabel Supabase `question_staging` (resolution=ignore-duplicates)."""
+    if not items:
+        return
+
+    supa_url = os.getenv("SUPABASE_URL", "").rstrip("/")
+    supa_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    if not supa_url or not supa_key:
+        print("[INFO] SUPABASE_URL/SERVICE_ROLE_KEY tidak diset; lewati upload ke Supabase question_staging.")
+        return
+
+    payloads = [
+        {
+            "status": it.get("status", "PENDING"),
+            "hash_teks": it["hash_teks"],
+            "tahap": it.get("tahap", "SKD"),
+            "kategori": it.get("kategori", ""),
+            "sub_kategori": it.get("sub_kategori", "Umum"),
+            "kesulitan": it.get("kesulitan", "Sedang"),
+            "tahun_edisi": int(it.get("tahun_edisi", 2026)),
+            "target_instansi": it.get("target_instansi") or None,
+            "pertanyaan": it["pertanyaan"],
+            "gambar_url": it.get("gambar_url") or None,
+            "opsi_json": it["opsi_json"],
+            "kunci_atau_bobot_json": it["kunci_atau_bobot"],
+            "pembahasan": it["pembahasan"],
+            "quality_score": int(it.get("quality_score", 80)),
+            "similar_to_id": it.get("similar_to_id") or None,
+            "source_url": it.get("source_url") or None,
+        }
+        for it in items
+    ]
+
+    try:
+        resp = requests.post(
+            f"{supa_url}/rest/v1/question_staging?on_conflict=hash_teks",
+            headers={
+                "apikey": supa_key,
+                "Authorization": f"Bearer {supa_key}",
+                "Content-Type": "application/json",
+                "Prefer": "resolution=ignore-duplicates,return=minimal",
+            },
+            json=payloads,
+            timeout=25,
+        )
+        resp.raise_for_status()
+        print(f"[OK] {len(payloads)} soal baru masuk ke Supabase `question_staging` (Strict Append-Only).")
+    except requests.RequestException as exc:
+        print(f"[ERROR] Gagal menulis ke Supabase question_staging: {exc}")
+
+
 def push_to_google_sheets(items: list[dict]) -> None:
     if not items:
-        print("[INFO] Tidak ada soal baru untuk dikirim ke Staging_Review.")
         return
 
     sa_json = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON")
     sheet_id = os.getenv("GOOGLE_SHEET_ID")
     if not sa_json or not sheet_id:
-        print("[WARN] GOOGLE_SERVICE_ACCOUNT_JSON / GOOGLE_SHEET_ID belum diset; lewati upload Sheets.")
+        print("[INFO] Google Sheets belum dikonfigurasi; menggunakan Supabase `question_staging` sebagai panel review.")
         return
 
     import gspread
@@ -429,28 +519,28 @@ def push_to_google_sheets(items: list[dict]) -> None:
             it.get("pembahasan", ""),
             it.get("quality_score", 80),
             it.get("similar_to_id", ""),
-            "",
+            it.get("source_url", ""),
         ]
         for it in items
     ]
     ws.append_rows(rows, value_input_option="RAW")
-    print(f"[OK] {len(rows)} soal berhasil ditulis ke Google Sheets Staging_Review.")
+    print(f"[OK] {len(rows)} soal juga dikirim ke Google Sheets `Staging_Review`.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="AmbisinASN Daily Question Crawler & Cleaner")
-    parser.add_argument("--dry-run", action="store_true", help="Simpan hasil ke dry_run_output.json tanpa upload ke Sheets")
-    parser.add_argument("--replay-from", type=str, default=None, help="Proses ulang file teks mentah dari folder snapshot tanpa crawl ke internet")
+    parser.add_argument("--dry-run", action="store_true", help="Simpan hasil ke dry_run_output.json tanpa upload")
+    parser.add_argument("--replay-from", type=str, default=None, help="Proses ulang file teks mentah dari snapshot")
     args = parser.parse_args()
 
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     snapshot_dir = RAW_CACHE_DIR / today_str
-    raw_documents: list[str] = []
+    raw_documents: list[tuple[str, str]] = []
 
     if args.replay_from:
         replay_dir = Path(args.replay_from)
         for txt_file in sorted(replay_dir.glob("*.txt")):
-            raw_documents.append(txt_file.read_text(encoding="utf-8"))
+            raw_documents.append((str(txt_file), txt_file.read_text(encoding="utf-8")))
         print(f"[REPLAY] Memuat {len(raw_documents)} dokumen mentah dari {replay_dir}")
     else:
         sources = load_json(SOURCES_FILE, [])
@@ -458,28 +548,40 @@ def main() -> None:
         for src in sources:
             if not src.get("enabled"):
                 continue
-            text = fetch_incremental(src, logs, snapshot_dir)
-            if text:
-                raw_documents.append(text)
-            time.sleep(2)
+
+            if src.get("type") == "tag_index":
+                discovered = discover_article_urls(src, logs)
+                for art_url in discovered:
+                    text = fetch_incremental(art_url, "ONCE", logs, snapshot_dir)
+                    if text:
+                        raw_documents.append((art_url, text))
+                    time.sleep(2)
+            else:
+                art_url = src["url"]
+                text = fetch_incremental(art_url, src.get("frequency", "DAILY"), logs, snapshot_dir)
+                if text:
+                    raw_documents.append((art_url, text))
+                time.sleep(2)
+
         save_json(CRAWL_LOGS_FILE, logs)
 
     validated_items: list[dict] = []
-    for raw_text in raw_documents:
+    for src_url, raw_text in raw_documents:
         extracted = format_with_gemini_batches(raw_text)
         for raw_item in extracted:
-            ok, _status, clean_item = sanitize_and_validate_item(raw_item)
+            ok, _status, clean_item = sanitize_and_validate_item(raw_item, source_url=src_url)
             if ok:
                 validated_items.append(clean_item)
 
-    # Gabungkan acuan deduplikasi dari 2 sumber: Bank Soal Live Supabase + Antrean Staging_Review (Strict Append-Only)
     existing_questions = fetch_existing_from_supabase() + fetch_existing_from_staging_sheet()
     final_items = check_duplicates(validated_items, existing_questions)
+    print(f"[SUMMARY] Total dokumen diproses: {len(raw_documents)} | Soal baru lolos Quality Gate & Dedup: {len(final_items)}")
 
     if args.dry_run:
         save_json(DRY_RUN_OUTPUT, final_items)
         print(f"[DRY-RUN] {len(final_items)} soal valid tersimpan di {DRY_RUN_OUTPUT}")
     else:
+        push_to_supabase_staging(final_items)
         push_to_google_sheets(final_items)
 
 

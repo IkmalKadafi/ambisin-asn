@@ -754,3 +754,68 @@ BEGIN
         s.sub_kategori ASC;
 END;
 $$;
+
+-- 5. CLOUD STAGING TABLE & STRICT APPEND-ONLY PUBLISHER
+CREATE TABLE IF NOT EXISTS public.question_staging (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    status TEXT NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING', 'LOW_QUALITY', 'DUPLICATE_SUSPECT', 'CONFLICT_KEY_EXPLANATION', 'APPROVED', 'REJECTED', 'SYNCED')),
+    hash_teks TEXT UNIQUE NOT NULL,
+    tahap tahap_enum NOT NULL DEFAULT 'SKD',
+    kategori TEXT NOT NULL,
+    sub_kategori TEXT NOT NULL DEFAULT 'Umum',
+    kesulitan kesulitan_enum NOT NULL DEFAULT 'Sedang',
+    tahun_edisi INT NOT NULL DEFAULT 2026,
+    target_instansi TEXT,
+    pertanyaan TEXT NOT NULL,
+    gambar_url TEXT,
+    opsi_json JSONB NOT NULL,
+    kunci_atau_bobot_json JSONB NOT NULL,
+    pembahasan TEXT NOT NULL,
+    quality_score INT NOT NULL DEFAULT 80,
+    similar_to_id TEXT,
+    source_url TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    synced_at TIMESTAMPTZ
+);
+
+ALTER TABLE public.question_staging ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.question_staging FROM anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.publish_approved_staging()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_inserted INT := 0;
+BEGIN
+    WITH approved AS (
+        SELECT * FROM public.question_staging WHERE status = 'APPROVED'
+    ),
+    ins AS (
+        INSERT INTO public.questions (
+            hash_teks, tahap, kategori, sub_kategori, kesulitan, tahun_edisi,
+            target_instansi, pertanyaan, gambar_url, opsi_json,
+            kunci_atau_bobot_json, pembahasan, quality_score, is_active
+        )
+        SELECT
+            a.hash_teks, a.tahap, a.kategori, a.sub_kategori, a.kesulitan, a.tahun_edisi,
+            NULLIF(trim(a.target_instansi), ''), a.pertanyaan, NULLIF(trim(a.gambar_url), ''),
+            a.opsi_json, a.kunci_atau_bobot_json, a.pembahasan, a.quality_score, TRUE
+        FROM approved a
+        ON CONFLICT (hash_teks) DO NOTHING
+        RETURNING hash_teks
+    )
+    SELECT COUNT(*) INTO v_inserted FROM ins;
+
+    UPDATE public.question_staging
+    SET status = 'SYNCED', synced_at = NOW()
+    WHERE status = 'APPROVED';
+
+    RETURN jsonb_build_object('published_new_questions', v_inserted, 'synced_at', NOW());
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.publish_approved_staging() FROM PUBLIC, anon, authenticated;

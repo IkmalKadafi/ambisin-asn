@@ -1,9 +1,35 @@
 [
   {
-    "name": "Contoh Sumber Terbuka",
-    "url": "https://example.com/latihan-soal-cpns",
+    "name": "Detik — Tag Contoh Soal CPNS (Auto-Discovery Harian)",
+    "type": "tag_index",
+    "url": "https://www.detik.com/tag/contoh-soal-cpns",
+    "link_pattern": "https://[^\"']*detik\\.com/[^\"']*/d-\\d+/[^\"']*",
+    "keyword_pattern": "soal|twk|tiu|tkp|skd|skb",
+    "max_new_articles_per_run": 3,
     "frequency": "DAILY",
-    "enabled": false,
-    "note": "Ganti dengan URL sumber soal legal/terbuka lalu ubah enabled ke true"
+    "enabled": true,
+    "note": "Otomatis menemukan artikel contoh soal CPNS terbaru (setiap artikel yang sudah di-crawl disimpan permanen di crawl_logs.json agar tidak pernah diambil ulang)."
+  },
+  {
+    "name": "Detik — Tag Soal CPNS (Auto-Discovery Harian)",
+    "type": "tag_index",
+    "url": "https://www.detik.com/tag/soal-cpns",
+    "link_pattern": "https://[^\"']*detik\\.com/[^\"']*/d-\\d+/[^\"']*",
+    "keyword_pattern": "soal|twk|tiu|tkp|skd|skb",
+    "max_new_articles_per_run": 2,
+    "frequency": "DAILY",
+    "enabled": true,
+    "note": "Sumber tambahan artikel latihan soal CPNS SKD & SKB."
+  },
+  {
+    "name": "Kompas — Tag Soal CPNS (Auto-Discovery Harian)",
+    "type": "tag_index",
+    "url": "https://www.kompas.com/tag/soal-cpns",
+    "link_pattern": "https://[^\"']*kompas\\.com/[^\"']*/read/\\d{4}/\\d{2}/\\d{2}/[^\"']*",
+    "keyword_pattern": "contoh-soal|latihan-soal|soal-skd|soal-skb|twk|tiu|tkp",
+    "max_new_articles_per_run": 2,
+    "frequency": "DAILY",
+    "enabled": true,
+    "note": "Artikel contoh soal CPNS terbuka dari Kompas."
   }
 ]
