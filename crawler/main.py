@@ -209,8 +209,15 @@ def fetch_incremental(url: str, frequency: str, logs: dict, snapshot_dir: Path) 
     if entry.get("last_modified"):
         headers["If-Modified-Since"] = entry["last_modified"]
 
+    # Muat seluruh halaman artikel sekaligus untuk portal berita ber-halaman (Kompas ?page=all, Detik ?single=1)
+    fetch_url = url
+    if "kompas.com" in url and "page=all" not in url:
+        fetch_url = f"{url}?page=all"
+    elif "detik.com" in url and "single=1" not in url:
+        fetch_url = f"{url}?single=1"
+
     try:
-        resp = requests.get(url, headers=headers, timeout=25)
+        resp = requests.get(fetch_url, headers=headers, timeout=25)
         if resp.status_code == 304:
             print(f"[SKIP 304] {url} belum berubah.")
             return None
@@ -222,13 +229,22 @@ def fetch_incremental(url: str, frequency: str, logs: dict, snapshot_dir: Path) 
         if failures >= 3:
             entry["status"] = "PAUSED"
         logs[url] = entry
-        print(f"[ERROR] Gagal fetch {url} ({failures}/3): {exc}")
+        print(f"[ERROR] Gagal fetch {fetch_url} ({failures}/3): {exc}")
         return None
 
     soup = BeautifulSoup(resp.text, "html.parser")
-    for tag in soup(["script", "style", "nav", "footer", "header", "aside", "noscript", "form"]):
+    # Prioritaskan kontainer isi artikel utama agar tidak terpotong menu navigasi/sidebar (misal Kompas .read__content)
+    article_node = (
+        soup.select_one(".read__content")
+        or soup.select_one(".detail__body-text")
+        or soup.select_one("article")
+        or soup.select_one("main")
+        or soup
+    )
+    for tag in article_node(["script", "style", "nav", "footer", "header", "aside", "noscript", "form", "iframe"]):
         tag.decompose()
-    main_text = soup.get_text(separator="\n", strip=True)
+    main_text = article_node.get_text(separator="\n", strip=True)
+    print(f"[FETCH] {url} -> {len(main_text)} karakter konten artikel bersih.")
 
     content_hash = hashlib.sha256(main_text.encode("utf-8")).hexdigest()
     if entry.get("content_hash") == content_hash:
@@ -389,15 +405,16 @@ def format_with_gemini_batches(raw_text: str) -> list[dict]:
         return []
 
     from google import genai
+    from google.genai import types
 
     client = genai.Client(api_key=api_key)
-    chunks = [raw_text[i : i + 9000] for i in range(0, min(len(raw_text), 27000), 9000)]
+    chunks = [raw_text[i : i + 12000] for i in range(0, min(len(raw_text), 36000), 12000)]
     all_parsed: list[dict] = []
 
-    for chunk in chunks:
+    for idx, chunk in enumerate(chunks, start=1):
         prompt = (
             "Kamu adalah kurator soal CAT BKN CPNS profesional. Ekstrak seluruh soal pilihan ganda CPNS yang lengkap "
-            "dari teks berikut ke dalam JSON array murni.\n"
+            "dari teks artikel berikut ke dalam JSON array murni.\n"
             "Aturan ketat setiap objek JSON:\n"
             "- tahap: 'SKD' atau 'SKB'\n"
             "- kategori: 'TWK', 'TIU', 'TKP' (untuk SKD), atau nama jabatan ('Pranata Komputer'|'Analis Kebijakan'|'Auditor'|'Tenaga Kesehatan'|'Guru / Pendidik'|'Analis Hukum') untuk SKB\n"
@@ -408,27 +425,32 @@ def format_with_gemini_batches(raw_text: str) -> list[dict]:
             "- pertanyaan: teks soal bersih tanpa nomor urut\n"
             "- opsi_json: array tepat 5 objek [{'id':'a','text':'...'}, ..., {'id':'e','text':'...'}]\n"
             "- kunci_atau_bobot: {'kunci':'b'} untuk TWK/TIU/SKB, atau bobot unik 1..5 {'a':5,'b':3,'c':4,'d':1,'e':2} untuk TKP\n"
-            "- pembahasan: penjelasan logis dan ringkas (jika sumber tidak memberi pembahasan lengkap, tuliskan pembahasan akademis yang akurat)\n"
-            "- quality_score: skor kualitas 0-100 berdasarkan kelengkapan & kejelasan soal\n"
-            "- key_explanation_conflict: true jika kesimpulan pembahasan bertentangan dengan kunci jawaban, selain itu false\n"
-            "Balas HANYA JSON array valid tanpa markdown tambahan. Jika tidak ada soal valid di teks, balas [].\n\nTEKS SUMBER:\n"
+            "- pembahasan: penjelasan logis dan ringkas (jika artikel hanya menulis kunci tanpa pembahasan panjang, buatkan pembahasan akademis yang jelas dan akurat)\n"
+            "- quality_score: skor kualitas 0-100\n"
+            "- key_explanation_conflict: boolean (true jika kunci bertentangan dengan pembahasan)\n"
+            "Jika tidak ada soal valid di teks, balas [].\n\nTEKS ARTIKEL:\n"
             + chunk
         )
 
         for attempt in range(3):
             try:
-                resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+                resp = client.models.generate_content(
+                    model="gemini-2.5-flash",
+                    contents=prompt,
+                    config=types.GenerateContentConfig(response_mime_type="application/json"),
+                )
                 cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", (resp.text or "").strip())
                 parsed = json.loads(cleaned)
                 if isinstance(parsed, list):
+                    print(f"[AI] Chunk {idx}/{len(chunks)} mengekstrak {len(parsed)} kandidat soal.")
                     all_parsed.extend(parsed)
                 break
             except Exception as exc:
                 wait_sec = 6 * (attempt + 1)
-                print(f"[WARN] Gemini batch gagal ({attempt + 1}/3): {exc}. Menunggu {wait_sec}d...")
+                print(f"[WARN] Gemini chunk {idx} gagal ({attempt + 1}/3): {exc}. Menunggu {wait_sec}d...")
                 time.sleep(wait_sec)
 
-        time.sleep(4)
+        time.sleep(3)
 
     return all_parsed
 
@@ -566,12 +588,17 @@ def main() -> None:
         save_json(CRAWL_LOGS_FILE, logs)
 
     validated_items: list[dict] = []
+    rejected_stats: dict[str, int] = {}
     for src_url, raw_text in raw_documents:
         extracted = format_with_gemini_batches(raw_text)
         for raw_item in extracted:
-            ok, _status, clean_item = sanitize_and_validate_item(raw_item, source_url=src_url)
+            ok, reason, clean_item = sanitize_and_validate_item(raw_item, source_url=src_url)
             if ok:
                 validated_items.append(clean_item)
+            else:
+                rejected_stats[reason] = rejected_stats.get(reason, 0) + 1
+    if rejected_stats:
+        print(f"[QUALITY GATE] Ringkasan ditolak: {rejected_stats}")
 
     existing_questions = fetch_existing_from_supabase() + fetch_existing_from_staging_sheet()
     final_items = check_duplicates(validated_items, existing_questions)
