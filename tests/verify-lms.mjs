@@ -115,7 +115,7 @@ const skdOrdered = App.orderGroupsByStudyPlan('SKD', [
   { kategori: 'TIU', sub_kategori: 'Deret Angka', total_soal: 1 },
   { kategori: 'TWK', sub_kategori: 'Pilar Negara', total_soal: 2 }
 ]);
-assert.deepEqual(skdOrdered.map(x => x.sub_kategori), ['Pilar Negara', 'Deret Angka', 'TIK'], 'Study Plan SKD wajib terurut TWK -> TIU -> TKP');
+assert.deepEqual(Array.from(skdOrdered.map(x => x.sub_kategori)), ['Pilar Negara', 'Deret Angka', 'TIK'], 'Study Plan SKD wajib terurut TWK -> TIU -> TKP');
 
 App.profile = { jabatan: 'Pranata Komputer', rumpun_skb: 'Pranata Komputer', instansi: 'Kementerian Komdigi' };
 const skbOrdered = App.orderGroupsByStudyPlan('SKB', [
@@ -124,7 +124,7 @@ const skbOrdered = App.orderGroupsByStudyPlan('SKB', [
   { kategori: 'Pranata Komputer', sub_kategori: 'Basis Data & SQL', total_soal: 1 }
 ]);
 assert.deepEqual(
-  skbOrdered.map(x => x.sub_kategori),
+  Array.from(skbOrdered.map(x => x.sub_kategori)),
   ['Jaringan & Infrastruktur', 'Basis Data & SQL', 'Keamanan Informasi & SPBE'],
   'Study Plan SKB wajib terurut Fondasi -> Inti -> Spesifik Instansi sesuai formasi'
 );
