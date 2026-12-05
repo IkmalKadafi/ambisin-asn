@@ -124,10 +124,10 @@ CREATE TABLE IF NOT EXISTS public.user_question_history (
 CREATE TABLE IF NOT EXISTS public.question_reports (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     question_id UUID NOT NULL REFERENCES public.questions(id) ON DELETE CASCADE,
-    user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     pelapor_nama TEXT,
-    alasan TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'OPEN',
+    alasan TEXT NOT NULL CHECK (char_length(trim(alasan)) BETWEEN 5 AND 500),
+    status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -150,8 +150,9 @@ CREATE POLICY "Public read formasi rules"
     ON public.formasi_rules FOR SELECT
     USING (TRUE);
 
--- PENTING: Tabel `questions` TIDAK memiliki SELECT policy untuk anon/authenticated!
--- Seluruh pengambilan soal wajib melalui RPC `get_exam_questions` agar kunci jawaban & pembahasan aman.
+-- PENTING: Cabut seluruh hak akses langsung ke `public.questions` untuk anon & authenticated.
+-- Seluruh pengambilan soal wajib melalui RPC `get_exam_questions` agar kunci & pembahasan tidak pernah bocor.
+REVOKE ALL ON public.questions FROM anon, authenticated;
 
 DROP POLICY IF EXISTS "Users manage own profile" ON public.user_profiles;
 CREATE POLICY "Users manage own profile"
@@ -169,10 +170,12 @@ CREATE POLICY "Users read own question history"
     ON public.user_question_history FOR SELECT
     USING (auth.uid() = user_id);
 
+-- Anti-spam: hanya user terautentikasi yang bisa membuat laporan soal
 DROP POLICY IF EXISTS "Users insert own question reports" ON public.question_reports;
 CREATE POLICY "Users insert own question reports"
     ON public.question_reports FOR INSERT
-    WITH CHECK (auth.uid() = user_id OR user_id IS NULL);
+    TO authenticated
+    WITH CHECK (auth.uid() = user_id);
 
 -- ============================================================================
 -- 4. RPC FUNCTIONS (SECURITY DEFINER)
@@ -297,7 +300,7 @@ BEGIN
     SELECT * INTO v_rule
     FROM public.formasi_rules
     WHERE jabatan = p_jabatan
-      AND instansi_scope IN (p_instansi, p_tipe_instansi, 'ALL')
+      AND (LOWER(instansi_scope) = LOWER(p_instansi) OR instansi_scope IN (p_tipe_instansi, 'ALL'))
     ORDER BY CASE
         WHEN LOWER(instansi_scope) = LOWER(p_instansi) THEN 1
         WHEN instansi_scope = p_tipe_instansi THEN 2
@@ -324,6 +327,7 @@ END;
 $$;
 
 -- 4C. Submit jawaban, hitung skor di server, evaluasi Passing Grade dinamis, simpan riwayat
+-- Dilengkapi proteksi anti-exploit: deduplikasi question_id, batas 150 soal, validasi UUID, dan anti-spoofing jenis_formasi
 CREATE OR REPLACE FUNCTION public.submit_exam(
     p_mode mode_ujian_enum,
     p_package_id UUID,
@@ -339,9 +343,12 @@ SET search_path = public
 AS $$
 DECLARE
     v_user_id UUID := auth.uid();
-    v_jenis_formasi TEXT := COALESCE(p_jenis_formasi, 'Umum');
-    v_item JSONB;
+    v_jenis_formasi TEXT := COALESCE(NULLIF(trim(p_jenis_formasi), ''), 'Umum');
+    v_durasi INT := GREATEST(COALESCE(p_durasi_detik, 0), 0);
+    v_item RECORD;
     v_q RECORD;
+    v_q_uuid UUID;
+    v_seen_ids UUID[] := ARRAY[]::UUID[];
     v_selected TEXT;
     v_skor INT;
     v_is_correct BOOLEAN;
@@ -356,34 +363,60 @@ DECLARE
     v_results JSONB := '[]'::jsonb;
     v_session_id UUID;
 BEGIN
-    IF v_user_id IS NOT NULL AND p_jenis_formasi IS NULL THEN
-        SELECT COALESCE(jenis_formasi, 'Umum') INTO v_jenis_formasi
+    IF p_answers IS NULL OR jsonb_typeof(p_answers) <> 'array' THEN
+        RAISE EXCEPTION 'p_answers harus berupa JSON array yang valid.';
+    END IF;
+
+    IF jsonb_array_length(p_answers) > 150 THEN
+        RAISE EXCEPTION 'Jumlah jawaban melebihi batas maksimum (150 soal per sesi).';
+    END IF;
+
+    -- Anti-spoofing: jika user sudah login dan punya profil di server, gunakan jenis_formasi dari DB
+    IF v_user_id IS NOT NULL THEN
+        SELECT COALESCE(jenis_formasi, v_jenis_formasi) INTO v_jenis_formasi
         FROM public.user_profiles WHERE id = v_user_id;
     END IF;
 
-    FOR v_item IN SELECT * FROM jsonb_array_elements(p_answers)
+    FOR v_item IN SELECT value FROM jsonb_array_elements(p_answers)
     LOOP
+        -- Validasi format UUID secara aman tanpa membatalkan seluruh transaksi
+        BEGIN
+            v_q_uuid := (v_item.value->>'question_id')::UUID;
+        EXCEPTION WHEN invalid_text_representation THEN
+            CONTINUE;
+        END;
+
+        -- Anti-exploit: tolak duplikat question_id dalam 1 sesi agar skor tidak bisa digandakan
+        IF v_q_uuid IS NULL OR v_q_uuid = ANY(v_seen_ids) THEN
+            CONTINUE;
+        END IF;
+
         SELECT * INTO v_q
         FROM public.questions
-        WHERE id = (v_item->>'question_id')::UUID AND is_active = TRUE;
+        WHERE id = v_q_uuid AND is_active = TRUE AND tahap = p_tahap;
 
         IF NOT FOUND THEN
             CONTINUE;
         END IF;
 
+        v_seen_ids := array_append(v_seen_ids, v_q.id);
         v_count := v_count + 1;
-        v_selected := v_item->>'selected_id';
+        v_selected := LOWER(NULLIF(trim(v_item.value->>'selected_id'), ''));
+        IF v_selected NOT IN ('a', 'b', 'c', 'd', 'e') THEN
+            v_selected := NULL;
+        END IF;
+
         v_skor := 0;
         v_is_correct := FALSE;
 
         IF v_q.kategori = 'TKP' THEN
             IF v_selected IS NOT NULL AND (v_q.kunci_atau_bobot_json ? v_selected) THEN
-                v_skor := (v_q.kunci_atau_bobot_json->>v_selected)::INT;
+                v_skor := LEAST(GREATEST((v_q.kunci_atau_bobot_json->>v_selected)::INT, 0), 5);
                 v_is_correct := (v_skor >= 4);
             END IF;
             v_tkp := v_tkp + v_skor;
         ELSE
-            IF v_selected IS NOT NULL AND v_selected = (v_q.kunci_atau_bobot_json->>'kunci') THEN
+            IF v_selected IS NOT NULL AND v_selected = LOWER(v_q.kunci_atau_bobot_json->>'kunci') THEN
                 v_skor := 5;
                 v_is_correct := TRUE;
             END IF;
@@ -425,7 +458,6 @@ BEGIN
 
     -- Evaluasi Passing Grade SKD sesuai KepmenPANRB No. 674 Tahun 2026
     IF p_tahap = 'SKB' THEN
-        -- SKB berbasis perangkingan formasi (indikator kompetitif >= 70% skor maksimal)
         v_lolos := (v_count > 0 AND v_skb >= (v_count * 5 * 0.7));
     ELSIF v_jenis_formasi = 'Cumlaude' THEN
         v_lolos := (v_total_skd >= 311 AND v_tiu >= 85);
@@ -435,7 +467,7 @@ BEGIN
         v_lolos := (v_twk >= 65 AND v_tiu >= 80 AND v_tkp >= 166);
     END IF;
 
-    IF v_user_id IS NOT NULL AND p_mode = 'SIMULASI' THEN
+    IF v_user_id IS NOT NULL AND p_mode = 'SIMULASI' AND v_count > 0 THEN
         INSERT INTO public.exam_sessions (
             user_id, package_id, mode, tahap, jenis_formasi_saat_ujian,
             skor_twk, skor_tiu, skor_tkp, skor_skb, skor_total,
@@ -444,7 +476,7 @@ BEGIN
         VALUES (
             v_user_id, p_package_id, p_mode, p_tahap, v_jenis_formasi,
             v_twk, v_tiu, v_tkp, v_skb, v_total,
-            v_lolos, p_durasi_detik, v_count, v_results
+            v_lolos, v_durasi, v_count, v_results
         )
         RETURNING id INTO v_session_id;
     END IF;
@@ -459,11 +491,29 @@ BEGIN
         'skor_skb', v_skb,
         'skor_total', v_total,
         'jumlah_soal', v_count,
-        'durasi_detik', p_durasi_detik,
+        'durasi_detik', v_durasi,
         'lolos_pg', v_lolos,
         'results', v_results
     );
 END;
+$$;
+
+-- 4E. Ambil daftar sub_kategori dinamis dari bank soal aktif (untuk filter Mode Belajar di Live Cloud)
+CREATE OR REPLACE FUNCTION public.get_question_subcategories(
+    p_tahap tahap_enum DEFAULT 'SKD',
+    p_kategori TEXT DEFAULT NULL
+)
+RETURNS TABLE (sub_kategori TEXT)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT DISTINCT q.sub_kategori
+    FROM public.questions q
+    WHERE q.is_active = TRUE
+      AND q.tahap = p_tahap
+      AND (p_kategori IS NULL OR q.kategori = p_kategori)
+    ORDER BY q.sub_kategori ASC;
 $$;
 
 -- 4D. Ambil ringkasan analitik dashboard lengkap (Rata-rata TKP, Tren Tryout, Weakness Detector)

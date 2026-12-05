@@ -44,16 +44,18 @@ const App = {
 
       const { data: { session } } = await this.supabase.auth.getSession();
       this.user = session?.user || null;
+      if (this.user) await this.syncCloudProfile();
 
-      this.supabase.auth.onAuthStateChange((_event, session) => {
+      this.supabase.auth.onAuthStateChange(async (_event, session) => {
         this.user = session?.user || null;
+        if (this.user) await this.syncCloudProfile();
         this.renderAuth();
         if (this.currentView === 'dashboard') this.renderDashboard();
       });
     }
 
     this.bindKeyboardShortcuts();
-    this.loadProfile();
+    if (!this.profile) this.loadProfile();
     this.renderAuth();
     this.navigate('dashboard');
 
@@ -62,10 +64,49 @@ const App = {
     }
   },
 
+  async syncCloudProfile() {
+    if (!this.supabase || !this.user) return;
+    const { data, error } = await this.supabase
+      .from('user_profiles')
+      .select('*')
+      .eq('id', this.user.id)
+      .maybeSingle();
+
+    if (!error && data) {
+      const rule = this.resolveFormasiRule(data.jabatan, data.instansi, data.tipe_instansi, !!data.is_disabilitas_netra);
+      this.profile = {
+        ...data,
+        rumpun_skb: rule.rumpun_skb,
+        jumlah_soal_skb: rule.jumlah_soal_skb,
+        ada_skb_tambahan: rule.ada_skb_tambahan,
+        bobot_cat_persen: rule.bobot_cat_persen,
+        durasi_skd_menit: rule.durasi_skd_menit,
+        durasi_skb_menit: rule.durasi_skb_menit,
+        catatan_skema: rule.catatan_skema
+      };
+      localStorage.setItem('cpns_user_profile', JSON.stringify(this.profile));
+    }
+  },
+
   escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str ?? '';
-    return div.innerHTML;
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  },
+
+  sanitizeImageUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (/^https:\/\//i.test(trimmed)) return trimmed;
+    if (/^data:image\/svg\+xml/i.test(trimmed)) {
+      const lower = decodeURIComponent(trimmed).toLowerCase();
+      if (/<script|on\w+\s*=|javascript:|<foreignobject/i.test(lower)) return '';
+      return trimmed;
+    }
+    return '';
   },
 
   toast(message, type = 'info') {
@@ -619,7 +660,11 @@ const App = {
                         <span class="text-sm font-semibold text-slate-800 ml-1.5">${this.escapeHtml(t.sub_kategori)}</span>
                         <div class="text-xs text-slate-500 mt-0.5">${t.total_soal} soal &bull; Akurasi ${t.akurasi_persen}%</div>
                       </div>
-                      <button onclick="App.startQuickDrill('${this.escapeHtml(t.tahap || 'SKD')}', '${this.escapeHtml(t.kategori)}', '${this.escapeHtml(t.sub_kategori)}')"
+                      <button
+                        data-tahap="${this.escapeHtml(t.tahap || 'SKD')}"
+                        data-kategori="${this.escapeHtml(t.kategori)}"
+                        data-sub="${this.escapeHtml(t.sub_kategori)}"
+                        onclick="App.startQuickDrill(this.dataset.tahap, this.dataset.kategori, this.dataset.sub)"
                         class="px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-xs font-bold text-indigo-600 hover:bg-indigo-50">
                         Latih Topik Ini
                       </button>
@@ -793,18 +838,31 @@ const App = {
     this.syncDrillSubCategoryOptions();
   },
 
-  syncDrillSubCategoryOptions() {
+  async syncDrillSubCategoryOptions() {
     const tahap = document.getElementById('f-tahap')?.value || 'SKD';
     const kategori = document.getElementById('f-kategori')?.value || '';
     const subEl = document.getElementById('f-subkategori');
     if (!subEl) return;
 
-    const bank = window.DEMO_QUESTIONS || [];
-    const subs = [...new Set(
-      bank
-        .filter(q => q.tahap === tahap && (!kategori || q.kategori === kategori))
-        .map(q => q.sub_kategori)
-    )];
+    let subs = [];
+    if (!this.isDemo && this.supabase) {
+      const { data, error } = await this.supabase.rpc('get_question_subcategories', {
+        p_tahap: tahap,
+        p_kategori: kategori || null
+      });
+      if (!error && Array.isArray(data)) {
+        subs = data.map(r => r.sub_kategori);
+      }
+    }
+
+    if (subs.length === 0) {
+      const bank = window.DEMO_QUESTIONS || [];
+      subs = [...new Set(
+        bank
+          .filter(q => q.tahap === tahap && (!kategori || q.kategori === kategori))
+          .map(q => q.sub_kategori)
+      )];
+    }
 
     subEl.innerHTML = `<option value="">Semua Sub-Kategori</option>` +
       subs.map(s => `<option value="${this.escapeHtml(s)}">${this.escapeHtml(s)}</option>`).join('');
@@ -812,13 +870,13 @@ const App = {
 
   startQuickDrill(tahap, kategori, subKategori) {
     this.navigate('drill');
-    setTimeout(() => {
+    setTimeout(async () => {
       const tEl = document.getElementById('f-tahap');
       if (tEl) tEl.value = tahap || 'SKD';
       this.syncDrillCategoryOptions();
       const kEl = document.getElementById('f-kategori');
       if (kEl) kEl.value = kategori;
-      this.syncDrillSubCategoryOptions();
+      await this.syncDrillSubCategoryOptions();
       const sEl = document.getElementById('f-subkategori');
       if (sEl) sEl.value = subKategori;
       this.loadDrillQuestions();
@@ -906,7 +964,7 @@ const App = {
         </div>
 
         <p class="text-slate-900 font-medium leading-relaxed mb-4">${this.escapeHtml(q.pertanyaan)}</p>
-        ${q.gambar_url ? `<img src="${this.escapeHtml(q.gambar_url)}" alt="Ilustrasi soal" class="max-h-60 rounded-xl border border-slate-200 mb-4 p-2 bg-slate-50" />` : ''}
+        ${this.sanitizeImageUrl(q.gambar_url) ? `<img src="${this.escapeHtml(this.sanitizeImageUrl(q.gambar_url))}" alt="Ilustrasi soal" class="max-h-60 rounded-xl border border-slate-200 mb-4 p-2 bg-slate-50" />` : ''}
 
         <div class="space-y-2">
           ${q.opsi_json.map((opt) => `
@@ -1104,21 +1162,36 @@ const App = {
       return;
     }
 
-    const saved = JSON.parse(localStorage.getItem(`cat_state_${packageId}`) || 'null');
+    const stateKey = `cat_state_${packageId}_${tahap === 'SKB' ? (rumpun || 'skb') : 'skd'}`;
+    const saved = JSON.parse(localStorage.getItem(stateKey) || 'null');
+    const now = Date.now();
+    const hasValidTimer = saved && typeof saved.endsAt === 'number' && saved.endsAt > now;
+    const endsAt = hasValidTimer ? saved.endsAt : (now + durasiMenit * 60 * 1000);
+    const startedAt = hasValidTimer && saved.startedAt ? saved.startedAt : now;
+    const remainingSec = Math.max(1, Math.floor((endsAt - now) / 1000));
 
     this.exam = {
       active: true,
       packageId,
+      stateKey,
       tahap,
       questions,
-      answers: saved?.answers || {},
-      doubtful: saved?.doubtful || {},
+      answers: hasValidTimer ? (saved.answers || {}) : {},
+      doubtful: hasValidTimer ? (saved.doubtful || {}) : {},
       currentIndex: 0,
-      remainingSec: durasiMenit * 60,
-      startedAt: Date.now(),
+      remainingSec,
+      endsAt,
+      startedAt,
       timerId: null,
       result: null
     };
+
+    localStorage.setItem(stateKey, JSON.stringify({
+      answers: this.exam.answers,
+      doubtful: this.exam.doubtful,
+      endsAt,
+      startedAt
+    }));
 
     this.startTimer();
     this.renderCatRunner();
@@ -1180,7 +1253,7 @@ const App = {
             </div>
 
             <p class="text-slate-900 font-medium leading-relaxed mb-5">${this.escapeHtml(q.pertanyaan)}</p>
-            ${q.gambar_url ? `<img src="${this.escapeHtml(q.gambar_url)}" alt="Gambar soal" class="max-h-64 rounded-xl border border-slate-200 mb-5 p-2 bg-slate-50" />` : ''}
+            ${this.sanitizeImageUrl(q.gambar_url) ? `<img src="${this.escapeHtml(this.sanitizeImageUrl(q.gambar_url))}" alt="Gambar soal" class="max-h-64 rounded-xl border border-slate-200 mb-5 p-2 bg-slate-50" />` : ''}
 
             <div class="space-y-2.5">
               ${q.opsi_json.map(opt => `
@@ -1249,21 +1322,25 @@ const App = {
     `;
   },
 
+  persistCatState() {
+    if (!this.exam.stateKey) return;
+    localStorage.setItem(this.exam.stateKey, JSON.stringify({
+      answers: this.exam.answers,
+      doubtful: this.exam.doubtful,
+      endsAt: this.exam.endsAt,
+      startedAt: this.exam.startedAt
+    }));
+  },
+
   selectCatAnswer(questionId, optId) {
     this.exam.answers[questionId] = optId;
-    localStorage.setItem(`cat_state_${this.exam.packageId}`, JSON.stringify({
-      answers: this.exam.answers,
-      doubtful: this.exam.doubtful
-    }));
+    this.persistCatState();
     this.renderCatRunner();
   },
 
   toggleDoubtful(questionId) {
     this.exam.doubtful[questionId] = !this.exam.doubtful[questionId];
-    localStorage.setItem(`cat_state_${this.exam.packageId}`, JSON.stringify({
-      answers: this.exam.answers,
-      doubtful: this.exam.doubtful
-    }));
+    this.persistCatState();
     this.renderCatRunner();
   },
 
@@ -1315,7 +1392,7 @@ const App = {
     result.total_soal = this.exam.questions.length;
     result.tahap = this.exam.tahap;
     this.exam.result = result;
-    localStorage.removeItem(`cat_state_${this.exam.packageId}`);
+    if (this.exam.stateKey) localStorage.removeItem(this.exam.stateKey);
     this.renderCatResult(result);
   },
 
@@ -1416,9 +1493,9 @@ const App = {
                 <div class="text-2xl font-extrabold text-slate-900">${result.skor_tkp}</div>
               </div>
             `}
-            <div class="p-4 rounded-xl bg-indigo-50 border border-indigo-200">
-              <div class="text-xs font-semibold text-indigo-700">TOTAL SKOR</div>
-              <div class="text-2xl font-extrabold text-indigo-700">${result.skor_total}</div>
+            <div class="p-4 rounded-xl border ${result.tahap !== 'SKB' && result.skor_total < pgCfg.minTotal ? 'bg-rose-50 border-rose-200' : 'bg-indigo-50 border-indigo-200'}">
+              <div class="text-xs font-semibold ${result.tahap !== 'SKB' && result.skor_total < pgCfg.minTotal ? 'text-rose-700' : 'text-indigo-700'}">TOTAL SKOR ${result.tahap !== 'SKB' ? `(PG ${pgCfg.minTotal})` : ''}</div>
+              <div class="text-2xl font-extrabold ${result.tahap !== 'SKB' && result.skor_total < pgCfg.minTotal ? 'text-rose-700' : 'text-indigo-700'}">${result.skor_total}</div>
             </div>
             <div class="p-4 rounded-xl ${avgSec <= 54 ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'} border">
               <div class="text-xs font-semibold text-slate-600">PACE (IDEAL ≤54d)</div>
@@ -1472,19 +1549,31 @@ const App = {
   },
 
   async reportQuestion(questionId) {
-    const alasan = prompt('Laporkan kendala pada soal ini (typo, kunci keliru, pembahasan kurang tepat, gambar rusak):');
-    if (!alasan || !alasan.trim()) return;
+    if (!this.isDemo && !this.user) {
+      this.toast('Silakan Login Google terlebih dahulu untuk melaporkan soal bermasalah.', 'warn');
+      return;
+    }
+
+    const alasan = prompt('Laporkan kendala pada soal ini (minimal 5 karakter, misal: typo, kunci keliru, gambar rusak):');
+    if (!alasan || alasan.trim().length < 5) {
+      if (alasan !== null) this.toast('Alasan laporan minimal 5 karakter.', 'warn');
+      return;
+    }
 
     if (!this.isDemo) {
-      await this.supabase.from('question_reports').insert({
+      const { error } = await this.supabase.from('question_reports').insert({
         question_id: questionId,
-        user_id: this.user?.id || null,
-        pelapor_nama: this.profile?.nama || 'Anonim',
-        alasan: alasan.trim()
+        user_id: this.user.id,
+        pelapor_nama: this.profile?.nama || this.user.email || 'User',
+        alasan: alasan.trim().slice(0, 500)
       });
+      if (error) {
+        this.toast('Gagal mengirim laporan: ' + error.message, 'warn');
+        return;
+      }
     } else {
       const reports = JSON.parse(localStorage.getItem('cpns_demo_reports') || '[]');
-      reports.push({ question_id: questionId, pelapor: this.profile?.nama || 'Tamu', alasan: alasan.trim(), at: new Date().toISOString() });
+      reports.push({ question_id: questionId, pelapor: this.profile?.nama || 'Tamu', alasan: alasan.trim().slice(0, 500), at: new Date().toISOString() });
       localStorage.setItem('cpns_demo_reports', JSON.stringify(reports));
     }
     this.toast('Laporan soal berhasil dikirim ke antrean review admin!', 'success');

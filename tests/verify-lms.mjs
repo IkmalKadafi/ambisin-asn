@@ -83,7 +83,24 @@ assert.equal(ruleNetra.ada_skb_tambahan, false);
 assert.equal(ruleNetra.durasi_skd_menit, 130);
 assert.equal(ruleNetra.durasi_skb_menit, 120);
 
-// 5. Verifikasi sinkronisasi file SQL, GAS, dan Crawler
+// 5. Verifikasi keamanan XSS (escapeHtml & sanitizeImageUrl)
+const xssPayload = `"'><script>alert(1)</script>`;
+const escaped = App.escapeHtml(xssPayload);
+assert.ok(!escaped.includes('"') && !escaped.includes("'") && !escaped.includes('<'), 'escapeHtml wajib meng-escape kutip dan tag HTML');
+
+assert.equal(App.sanitizeImageUrl('https://lh3.googleusercontent.com/d/abc'), 'https://lh3.googleusercontent.com/d/abc');
+assert.equal(App.sanitizeImageUrl('javascript:alert(1)'), '', 'javascript: URL wajib diblokir');
+assert.equal(App.sanitizeImageUrl('http://insecure.example.com/a.png'), '', 'http:// non-TLS wajib diblokir');
+assert.equal(App.sanitizeImageUrl('data:image/svg+xml;utf8,<svg onload=alert(1)></svg>'), '', 'SVG berisi onload wajib diblokir');
+assert.equal(App.sanitizeImageUrl('data:image/svg+xml;utf8,<svg><script>alert(1)</script></svg>'), '', 'SVG berisi script wajib diblokir');
+assert.ok(App.sanitizeImageUrl(figural.gambar_url).startsWith('data:image/svg+xml'), 'SVG figural bersih harus lolos');
+
+// 6. Verifikasi proteksi keamanan di SQL Schema & GAS
+const schemaSql = fs.readFileSync(path.join(rootDir, 'supabase/schema.sql'), 'utf8');
+assert.ok(schemaSql.includes('REVOKE ALL ON public.questions FROM anon, authenticated'), 'questions wajib di-REVOKE dari anon/authenticated');
+assert.ok(schemaSql.includes('v_seen_ids'), 'submit_exam wajib memproteksi duplikat question_id');
+assert.ok(schemaSql.includes('TO authenticated'), 'question_reports INSERT wajib dibatasi ke authenticated');
+
 for (const rel of [
   'supabase/schema.sql',
   'supabase/seed.sql',
@@ -95,4 +112,4 @@ for (const rel of [
   assert.ok(fs.existsSync(full) && fs.statSync(full).size > 200, `File ${rel} wajib ada dan terisi lengkap`);
 }
 
-console.log(`✅ Semua pengujian lulus! (${questions.length} soal terverifikasi, ${rules.length} rule formasi, PG KepmenPANRB 674/2026 akurat).`);
+console.log(`✅ Semua pengujian & security regression test lulus! (${questions.length} soal, ${rules.length} rule formasi, XSS/SQL/PG guards aktif).`);

@@ -85,68 +85,99 @@ function getSupabaseCreds_() {
 }
 
 function syncApprovedToSupabase() {
-  const creds = getSupabaseCreds_();
-  if (!creds) return;
-
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(SHEET_STAGING);
-  if (!sheet || sheet.getLastRow() < 2) {
-    SpreadsheetApp.getUi().alert('Tidak ada baris data di Staging_Review.');
+  const lock = LockService.getDocumentLock();
+  if (!lock.tryLock(15000)) {
+    SpreadsheetApp.getUi().alert('Proses sync lain sedang berjalan. Coba lagi beberapa detik.');
     return;
   }
 
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS.length).getValues();
-  const payloads = [];
-  const rowNumbers = [];
+  try {
+    const creds = getSupabaseCreds_();
+    if (!creds) return;
 
-  rows.forEach((row, idx) => {
-    const status = String(row[0] || '').trim().toUpperCase();
-    if (status !== 'APPROVED') return;
-
-    const rNum = idx + 2;
-    const check = validateRow_(row);
-    if (!check.valid) {
-      sheet.getRange(rNum, 1).setValue('ERROR');
-      sheet.getRange(rNum, 16).setValue(check.error);
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEET_STAGING);
+    if (!sheet || sheet.getLastRow() < 2) {
+      SpreadsheetApp.getUi().alert('Tidak ada baris data di Staging_Review.');
       return;
     }
-    payloads.push(check.payload);
-    rowNumbers.push(rNum);
-  });
 
-  if (payloads.length === 0) {
-    SpreadsheetApp.getUi().alert('Tidak ada baris APPROVED yang lolos validasi.');
-    return;
-  }
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS.length).getValues();
+    const payloads = [];
+    const rowNumbers = [];
+    const seenHashes = {};
 
-  const endpoint = `${creds.url}/rest/v1/questions?on_conflict=hash_teks`;
-  const resp = UrlFetchApp.fetch(endpoint, {
-    method: 'post',
-    contentType: 'application/json',
-    headers: {
-      apikey: creds.key,
-      Authorization: `Bearer ${creds.key}`,
-      Prefer: 'resolution=merge-duplicates,return=minimal'
-    },
-    payload: JSON.stringify(payloads),
-    muteHttpExceptions: true
-  });
+    rows.forEach((row, idx) => {
+      const status = String(row[0] || '').trim().toUpperCase();
+      if (status !== 'APPROVED') return;
 
-  const code = resp.getResponseCode();
-  if (code >= 200 && code < 300) {
-    const ts = new Date().toISOString();
-    rowNumbers.forEach((r) => {
-      sheet.getRange(r, 1).setValue('SYNCED');
-      sheet.getRange(r, 16).setValue(`Synced ${ts}`);
+      const rNum = idx + 2;
+      const check = validateRow_(row);
+      if (!check.valid) {
+        sheet.getRange(rNum, 1).setValue('ERROR');
+        sheet.getRange(rNum, 16).setValue(check.error);
+        return;
+      }
+
+      // Cegah duplikat hash_teks di dalam batch yang sama (mencegah error PostgREST ON CONFLICT 500)
+      if (seenHashes[check.payload.hash_teks]) {
+        sheet.getRange(rNum, 1).setValue('ERROR');
+        sheet.getRange(rNum, 16).setValue('Duplikat hash_teks di dalam batch Staging_Review yang sama.');
+        return;
+      }
+
+      seenHashes[check.payload.hash_teks] = true;
+      payloads.push(check.payload);
+      rowNumbers.push(rNum);
     });
-    SpreadsheetApp.getUi().alert(`Berhasil menyinkronkan ${payloads.length} soal ke Supabase!`);
-  } else {
-    const msg = resp.getContentText().slice(0, 220);
-    rowNumbers.forEach((r) => {
-      sheet.getRange(r, 1).setValue('ERROR');
-      sheet.getRange(r, 16).setValue(`HTTP ${code}: ${msg}`);
-    });
-    SpreadsheetApp.getUi().alert(`Gagal sync (HTTP ${code}): ${msg}`);
+
+    if (payloads.length === 0) {
+      SpreadsheetApp.getUi().alert('Tidak ada baris APPROVED yang lolos validasi.');
+      return;
+    }
+
+    const endpoint = `${creds.url}/rest/v1/questions?on_conflict=hash_teks`;
+    const batchSize = 100;
+    let totalSynced = 0;
+    let totalFailed = 0;
+
+    for (let i = 0; i < payloads.length; i += batchSize) {
+      const chunkPayloads = payloads.slice(i, i + batchSize);
+      const chunkRows = rowNumbers.slice(i, i + batchSize);
+
+      const resp = UrlFetchApp.fetch(endpoint, {
+        method: 'post',
+        contentType: 'application/json',
+        headers: {
+          apikey: creds.key,
+          Authorization: `Bearer ${creds.key}`,
+          Prefer: 'resolution=merge-duplicates,return=minimal'
+        },
+        payload: JSON.stringify(chunkPayloads),
+        muteHttpExceptions: true
+      });
+
+      const code = resp.getResponseCode();
+      if (code >= 200 && code < 300) {
+        const ts = new Date().toISOString();
+        chunkRows.forEach((r) => {
+          sheet.getRange(r, 1).setValue('SYNCED');
+          sheet.getRange(r, 16).setValue(`Synced ${ts}`);
+        });
+        totalSynced += chunkPayloads.length;
+      } else {
+        const msg = resp.getContentText().slice(0, 220);
+        chunkRows.forEach((r) => {
+          sheet.getRange(r, 1).setValue('ERROR');
+          sheet.getRange(r, 16).setValue(`HTTP ${code}: ${msg}`);
+        });
+        totalFailed += chunkPayloads.length;
+      }
+    }
+
+    SpreadsheetApp.getUi().alert(`Selesai! Berhasil sync: ${totalSynced} soal | Gagal: ${totalFailed} soal.`);
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -165,6 +196,20 @@ function validateRow_(row) {
 
   if (!hashTeks || !kategori || !pertanyaan || !pembahasan) {
     return { valid: false, error: 'Kolom wajib (hash_teks/kategori/pertanyaan/pembahasan) kosong.' };
+  }
+  if (!['SKD', 'SKB'].includes(tahap)) {
+    return { valid: false, error: 'Kolom tahap harus bernilai SKD atau SKB.' };
+  }
+  if (!['Mudah', 'Sedang', 'Sulit'].includes(kesulitan)) {
+    return { valid: false, error: 'Kolom kesulitan harus bernilai Mudah, Sedang, atau Sulit.' };
+  }
+  if (gambarUrl) {
+    const lowerUrl = gambarUrl.toLowerCase();
+    const isSafeHttps = lowerUrl.startsWith('https://');
+    const isSafeSvg = lowerUrl.startsWith('data:image/svg+xml') && !/<script|on\w+\s*=|javascript:|<foreignobject/i.test(lowerUrl);
+    if (!isSafeHttps && !isSafeSvg) {
+      return { valid: false, error: 'gambar_url tidak aman (wajib https:// atau SVG tanpa script).' };
+    }
   }
 
   let opsiJson, kunciJson;

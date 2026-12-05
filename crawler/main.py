@@ -74,26 +74,44 @@ def save_json(path: Path, data: Any) -> None:
 
 
 def fetch_existing_from_supabase() -> list[dict]:
-    """Tarik id, hash_teks, dan pertanyaan aktif dari Supabase agar deduplikasi akurat terhadap bank soal live."""
+    """Tarik seluruh soal aktif dari Supabase menggunakan Range pagination (mengatasi limit default 1000 baris PostgREST)."""
     supa_url = os.getenv("SUPABASE_URL", "").rstrip("/")
     supa_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
     if not supa_url or not supa_key:
         print("[INFO] SUPABASE_URL/SERVICE_ROLE_KEY tidak diset; deduplikasi hanya terhadap batch saat ini.")
         return []
 
+    all_rows: list[dict] = []
+    page_size = 1000
+    offset = 0
+
     try:
-        resp = requests.get(
-            f"{supa_url}/rest/v1/questions?select=id,hash_teks,pertanyaan&is_active=eq.true&limit=10000",
-            headers={"apikey": supa_key, "Authorization": f"Bearer {supa_key}"},
-            timeout=20,
-        )
-        resp.raise_for_status()
-        rows = resp.json()
-        print(f"[OK] Berhasil menarik {len(rows)} soal aktif dari Supabase untuk acuan deduplikasi.")
-        return rows if isinstance(rows, list) else []
+        while offset < 50000:
+            resp = requests.get(
+                f"{supa_url}/rest/v1/questions?select=id,hash_teks,pertanyaan&is_active=eq.true&order=created_at.asc",
+                headers={
+                    "apikey": supa_key,
+                    "Authorization": f"Bearer {supa_key}",
+                    "Range": f"{offset}-{offset + page_size - 1}",
+                },
+                timeout=20,
+            )
+            if resp.status_code == 416:  # Range Not Satisfiable = habis
+                break
+            resp.raise_for_status()
+            batch = resp.json()
+            if not isinstance(batch, list) or not batch:
+                break
+            all_rows.extend(batch)
+            if len(batch) < page_size:
+                break
+            offset += page_size
+
+        print(f"[OK] Berhasil menarik {len(all_rows)} soal aktif dari Supabase untuk acuan deduplikasi.")
+        return all_rows
     except requests.RequestException as exc:
         print(f"[WARN] Gagal menarik bank soal Supabase: {exc}")
-        return []
+        return all_rows
 
 
 def fetch_incremental(source: dict, logs: dict, snapshot_dir: Path) -> str | None:
@@ -188,6 +206,14 @@ def sanitize_and_validate_item(item: dict) -> tuple[bool, str, dict]:
         return False, "REJECTED_INVALID_OPTIONS", item
 
     gambar_url = (item.get("gambar_url") or "").strip() or None
+    if gambar_url:
+        lower_url = gambar_url.lower()
+        is_safe_https = lower_url.startswith("https://")
+        is_safe_svg = lower_url.startswith("data:image/svg+xml") and not re.search(
+            r"<script|on\w+\s*=|javascript:|<foreignobject", lower_url
+        )
+        if not (is_safe_https or is_safe_svg):
+            gambar_url = None
     if any(kw in pertanyaan.lower() for kw in VISUAL_KEYWORDS) and not gambar_url:
         return False, "REJECTED_MISSING_ASSET", item
 
@@ -233,33 +259,56 @@ def sanitize_and_validate_item(item: dict) -> tuple[bool, str, dict]:
 
 
 def check_duplicates(new_items: list[dict], existing_questions: list[dict]) -> list[dict]:
+    """Deduplikasi 2 lapis: SHA-256 identik + TF-IDF Cosine Similarity >= 0.80 (terhadap Supabase & antar-batch baru)."""
     existing_hashes = {q["hash_teks"] for q in existing_questions if q.get("hash_teks")}
-    existing_texts = [normalize_for_dedup(q["pertanyaan"]) for q in existing_questions if q.get("pertanyaan")]
 
-    vectorizer = TfidfVectorizer()
-    existing_matrix = vectorizer.fit_transform(existing_texts) if existing_texts else None
+    # Pastikan indeks corpus selalu 1:1 dengan ID soal (mencegah bug IndexError / salah ID)
+    corpus_refs: list[tuple[str, str]] = []
+    for q in existing_questions:
+        norm = normalize_for_dedup(q.get("pertanyaan") or "")
+        if norm:
+            corpus_refs.append((str(q.get("id", "live")), norm))
 
-    accepted = []
+    # 1. Filter SHA-256 identik terlebih dahulu
+    unique_new: list[dict] = []
     for item in new_items:
         h = compute_sha256(item["pertanyaan"])
         if h in existing_hashes:
             continue
         item["hash_teks"] = h
         item["similar_to_id"] = ""
-
-        if existing_matrix is not None:
-            vec = vectorizer.transform([normalize_for_dedup(item["pertanyaan"])])
-            sims = cosine_similarity(vec, existing_matrix)[0]
-            max_idx = int(sims.argmax())
-            max_sim = float(sims[max_idx])
-            if max_sim >= 0.80:
-                if item["status"] == "PENDING":
-                    item["status"] = "DUPLICATE_SUSPECT"
-                item["similar_to_id"] = f"{existing_questions[max_idx].get('id', '')} ({max_sim:.0%})"
-
         existing_hashes.add(h)
-        accepted.append(item)
-    return accepted
+        unique_new.append(item)
+
+    if not unique_new:
+        return []
+
+    # 2. Gabungkan corpus existing + batch baru untuk deteksi near-duplicate baik lintas-DB maupun intra-batch
+    new_norms = [normalize_for_dedup(it["pertanyaan"]) for it in unique_new]
+    all_docs = [text for _, text in corpus_refs] + new_norms
+    n_existing = len(corpus_refs)
+
+    try:
+        vectorizer = TfidfVectorizer()
+        tfidf_matrix = vectorizer.fit_transform(all_docs)
+    except ValueError:
+        return unique_new
+
+    for i, item in enumerate(unique_new):
+        row_idx = n_existing + i
+        if row_idx == 0:
+            continue
+        # Bandingkan terhadap seluruh soal existing + soal baru yang sudah diproses sebelumnya di batch ini
+        sims = cosine_similarity(tfidf_matrix[row_idx : row_idx + 1], tfidf_matrix[:row_idx])[0]
+        max_idx = int(sims.argmax())
+        max_sim = float(sims[max_idx])
+        if max_sim >= 0.80:
+            ref_id = corpus_refs[max_idx][0] if max_idx < n_existing else f"batch#{max_idx - n_existing + 1}"
+            if item["status"] == "PENDING":
+                item["status"] = "DUPLICATE_SUSPECT"
+            item["similar_to_id"] = f"{ref_id} ({max_sim:.0%})"
+
+    return unique_new
 
 
 def format_with_gemini_batches(raw_text: str) -> list[dict]:
