@@ -186,7 +186,7 @@ assert.ok(indexHtml.includes('Plus+Jakarta+Sans') && indexHtml.includes('Instrum
 assert.ok(indexHtml.includes('bg-atmosphere.jpg') && indexHtml.includes('bezel-shell') && indexHtml.includes('data-nav="info"'), 'Wajib memuat custom background, bezel-shell, dan tab Pusat Info');
 
 const appJsSrc = fs.readFileSync(path.join(rootDir, 'frontend', 'app.js'), 'utf8');
-for (const sym of ['openImportModal', 'ensurePdfJsLoaded', 'parseRawQuestionsInput', 'runRedundancyCheck', 'submitCheckedImportQuestions', 'renderInfoHub', 'openDrivePreviewModal']) {
+for (const sym of ['openImportModal', 'ensurePdfJsLoaded', 'parseRawQuestionsInput', 'runRedundancyCheck', 'submitCheckedImportQuestions', 'renderInfoHub', 'openDrivePreviewModal', 'loadBankInventoryStats', 'quickFilterBank']) {
   assert.ok(appJsSrc.includes(sym), `frontend/app.js wajib memuat ${sym}`);
 }
 

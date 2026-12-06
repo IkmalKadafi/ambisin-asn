@@ -1392,6 +1392,16 @@ const App = {
     const root = document.getElementById('app-root');
     root.innerHTML = `
       <div class="fade-in space-y-6">
+        <!-- Live Status Jumlah Soal Saat Ini -->
+        <div id="bank-stats-bar" class="bezel-shell">
+          <div class="rounded-[calc(2rem-0.42rem)] bg-stone-950/85 ring-1 ring-amber-200/15 p-5 sm:p-6 text-stone-100">
+            <div class="flex items-center gap-2 text-xs text-stone-300 font-mono">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span>Memuat status jumlah soal aktif saat ini...</span>
+            </div>
+          </div>
+        </div>
+
         <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
@@ -1443,6 +1453,134 @@ const App = {
       </div>
     `;
     this.syncBankCategoryOptions();
+    this.loadBankInventoryStats().then(() => this.loadBankQuestions());
+  },
+
+  async loadBankInventoryStats() {
+    const bar = document.getElementById('bank-stats-bar');
+    if (!bar) return;
+
+    let groups = [];
+    if (this.isDemo) {
+      const qHist = JSON.parse(localStorage.getItem('cpns_demo_q_history') || '{}');
+      const map = {};
+      (window.DEMO_QUESTIONS || []).forEach((q) => {
+        const key = `${q.tahap}|${q.kategori}|${q.sub_kategori}`;
+        if (!map[key]) {
+          map[key] = { tahap: q.tahap, kategori: q.kategori, sub_kategori: q.sub_kategori, total_soal: 0, unanswered_count: 0, new_unanswered_count: 0 };
+        }
+        map[key].total_soal++;
+        if (!qHist[q.id]) {
+          map[key].unanswered_count++;
+          map[key].new_unanswered_count++;
+        }
+      });
+      groups = Object.values(map);
+    } else if (this.supabase) {
+      const excludeIds = this.user ? null : this.getLocalAnsweredUuidList();
+      const { data, error } = await this.supabase.rpc('get_question_groups', {
+        p_tahap: null,
+        p_kategori: null,
+        p_kesulitan: null,
+        p_tahun: null,
+        p_instansi: null,
+        p_exclude_ids: (excludeIds && excludeIds.length > 0) ? excludeIds : null
+      });
+      if (!error && Array.isArray(data)) groups = data;
+    }
+
+    this._bankGroupsSnapshot = groups;
+
+    const totalAll = groups.reduce((s, g) => s + Number(g.total_soal || 0), 0);
+    const totalUnans = groups.reduce((s, g) => s + Number(g.unanswered_count || 0), 0);
+    const totalDone = Math.max(0, totalAll - totalUnans);
+    const totalNew = groups.reduce((s, g) => s + Number(g.new_unanswered_count || 0), 0);
+
+    const sumBy = (pred) => groups.filter(pred).reduce((s, g) => s + Number(g.total_soal || 0), 0);
+    const twkTotal = sumBy(g => g.tahap === 'SKD' && g.kategori === 'TWK');
+    const tiuTotal = sumBy(g => g.tahap === 'SKD' && g.kategori === 'TIU');
+    const tkpTotal = sumBy(g => g.tahap === 'SKD' && g.kategori === 'TKP');
+    const skbTotal = sumBy(g => g.tahap === 'SKB');
+    const skbRumpunCount = new Set(groups.filter(g => g.tahap === 'SKB').map(g => g.kategori)).size;
+    const subCount = groups.length;
+
+    const fmt = (n) => Number(n || 0).toLocaleString('id-ID');
+    const modeLabel = this.isDemo ? 'MODE DEMO LOKAL' : 'LIVE SUPABASE • TERVERIFIKASI';
+
+    bar.innerHTML = `
+      <div class="rounded-[calc(2rem-0.42rem)] bg-stone-950/85 ring-1 ring-amber-200/15 p-5 sm:p-7 text-stone-100 space-y-5">
+        <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[10px] font-bold uppercase tracking-[0.2em] bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/30">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                ${modeLabel}
+              </span>
+              ${totalNew > 0 ? `<span class="rounded-full px-2.5 py-0.5 text-[10px] font-bold bg-amber-300/15 text-amber-200 ring-1 ring-amber-300/25 font-mono">+${fmt(totalNew)} Baru (7 Hari)</span>` : ''}
+            </div>
+            <div class="flex flex-wrap items-baseline gap-3">
+              <span class="text-4xl sm:text-5xl font-editorial italic text-amber-200 leading-none">${fmt(totalAll)}</span>
+              <span class="text-sm sm:text-base font-bold text-stone-100">Soal Aktif Siap Latih</span>
+            </div>
+            <p class="text-xs text-stone-300 font-mono">
+              ${fmt(subCount)} sub-kategori &bull; Sudah kamu kerjakan: <strong class="text-emerald-300">${fmt(totalDone)}</strong> &bull; Tersisa: <strong class="text-amber-200">${fmt(totalUnans)}</strong>
+            </p>
+          </div>
+
+          <button onclick="App.loadBankInventoryStats()" title="Segarkan jumlah soal terbaru" class="self-start md:self-auto px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 ring-1 ring-white/15 text-[11px] font-semibold text-stone-200 font-mono transition">
+            &#8635; Segarkan Status
+          </button>
+        </div>
+
+        <!-- Kartu Ringkas Per Kategori (Klik untuk Filter Cepat) -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button type="button" onclick="App.quickFilterBank('SKD', 'TWK')" class="text-left p-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] ring-1 ring-white/10 hover:ring-amber-200/35 transition">
+            <div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.18em] text-stone-300">
+              <span>SKD &bull; TWK</span>
+              <span class="text-amber-300">&rarr;</span>
+            </div>
+            <div class="text-2xl font-editorial italic text-stone-50 mt-1">${fmt(twkTotal)} <span class="font-sans not-italic text-xs font-medium text-stone-300">soal</span></div>
+            <div class="text-[11px] text-stone-400 mt-0.5">Wawasan Kebangsaan</div>
+          </button>
+
+          <button type="button" onclick="App.quickFilterBank('SKD', 'TIU')" class="text-left p-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] ring-1 ring-white/10 hover:ring-amber-200/35 transition">
+            <div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.18em] text-stone-300">
+              <span>SKD &bull; TIU</span>
+              <span class="text-amber-300">&rarr;</span>
+            </div>
+            <div class="text-2xl font-editorial italic text-stone-50 mt-1">${fmt(tiuTotal)} <span class="font-sans not-italic text-xs font-medium text-stone-300">soal</span></div>
+            <div class="text-[11px] text-stone-400 mt-0.5">Intelegensia Umum</div>
+          </button>
+
+          <button type="button" onclick="App.quickFilterBank('SKD', 'TKP')" class="text-left p-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] ring-1 ring-white/10 hover:ring-amber-200/35 transition">
+            <div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.18em] text-stone-300">
+              <span>SKD &bull; TKP</span>
+              <span class="text-amber-300">&rarr;</span>
+            </div>
+            <div class="text-2xl font-editorial italic text-stone-50 mt-1">${fmt(tkpTotal)} <span class="font-sans not-italic text-xs font-medium text-stone-300">soal</span></div>
+            <div class="text-[11px] text-stone-400 mt-0.5">Karakteristik Pribadi (1–5)</div>
+          </button>
+
+          <button type="button" onclick="App.quickFilterBank('SKB', '')" class="text-left p-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] ring-1 ring-white/10 hover:ring-amber-200/35 transition">
+            <div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.18em] text-amber-200">
+              <span>SKB &bull; ${skbRumpunCount} Rumpun</span>
+              <span class="text-amber-300">&rarr;</span>
+            </div>
+            <div class="text-2xl font-editorial italic text-amber-200 mt-1">${fmt(skbTotal)} <span class="font-sans not-italic text-xs font-medium text-stone-300">soal</span></div>
+            <div class="text-[11px] text-stone-400 mt-0.5">Kompetensi Bidang Formasi</div>
+          </button>
+        </div>
+      </div>
+    `;
+  },
+
+  async quickFilterBank(tahap, kategori) {
+    const tahapEl = document.getElementById('b-tahap');
+    if (tahapEl) tahapEl.value = tahap;
+    this.syncBankCategoryOptions();
+    const katEl = document.getElementById('b-kategori');
+    if (katEl) katEl.value = kategori;
+    await this.syncBankSubCategoryOptions();
     this.loadBankQuestions();
   },
 
@@ -1530,7 +1668,14 @@ const App = {
       return;
     }
 
-    container.innerHTML = `<div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-stone-950/80 ring-1 ring-amber-200/25 text-amber-100 text-xs font-semibold mb-4">Menampilkan ${questions.length} soal terverifikasi dari Bank Soal</div>` +
+    const matchedPool = (this._bankGroupsSnapshot || [])
+      .filter(g => (!tahap || g.tahap === tahap) && (!kategori || g.kategori === kategori) && (!subKategori || g.sub_kategori === subKategori))
+      .reduce((s, g) => s + Number(g.total_soal || 0), 0);
+    const statusPillText = (!kesulitan && !tahun && statusFilter === 'ALL' && matchedPool > questions.length)
+      ? `Menampilkan ${questions.length} dari total ${matchedPool.toLocaleString('id-ID')} soal terverifikasi pada filter ini`
+      : `Menampilkan ${questions.length} soal terverifikasi dari Bank Soal`;
+
+    container.innerHTML = `<div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-stone-950/80 ring-1 ring-amber-200/25 text-amber-100 text-xs font-semibold mb-4">${statusPillText}</div>` +
       this.renderQuestionCardsHtml(questions);
     this._drillCache = Object.fromEntries(questions.map(q => [q.id, q]));
   },
