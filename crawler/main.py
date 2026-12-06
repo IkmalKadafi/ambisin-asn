@@ -398,18 +398,24 @@ def check_duplicates(new_items: list[dict], existing_questions: list[dict]) -> l
     return unique_new
 
 
-def format_with_gemini_batches(raw_text: str) -> list[dict]:
+def format_with_gemini_batches(raw_text: str) -> tuple[list[dict], bool]:
+    """Ekstrak soal via Gemini API (model utama gemini-3.5-flash-lite + fallback otomatis). Mengembalikan (items, api_ok)."""
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         print("[WARN] GEMINI_API_KEY tidak tersedia; melewati ekstraksi AI.")
-        return []
+        return [], False
 
     from google import genai
     from google.genai import types
 
     client = genai.Client(api_key=api_key)
+    env_model = (os.getenv("GEMINI_MODEL") or "").strip()
+    candidate_models = [m for m in [env_model, "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"] if m]
+    active_model = candidate_models[0]
+
     chunks = [raw_text[i : i + 12000] for i in range(0, min(len(raw_text), 36000), 12000)]
     all_parsed: list[dict] = []
+    any_success = False
 
     for idx, chunk in enumerate(chunks, start=1):
         prompt = (
@@ -432,27 +438,38 @@ def format_with_gemini_batches(raw_text: str) -> list[dict]:
             + chunk
         )
 
-        for attempt in range(3):
-            try:
-                resp = client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=prompt,
-                    config=types.GenerateContentConfig(response_mime_type="application/json"),
-                )
-                cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", (resp.text or "").strip())
-                parsed = json.loads(cleaned)
-                if isinstance(parsed, list):
-                    print(f"[AI] Chunk {idx}/{len(chunks)} mengekstrak {len(parsed)} kandidat soal.")
-                    all_parsed.extend(parsed)
+        chunk_done = False
+        for model_name in candidate_models[candidate_models.index(active_model) :]:
+            for attempt in range(3):
+                try:
+                    resp = client.models.generate_content(
+                        model=model_name,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(response_mime_type="application/json"),
+                    )
+                    active_model = model_name
+                    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", (resp.text or "").strip())
+                    parsed = json.loads(cleaned)
+                    if isinstance(parsed, list):
+                        print(f"[AI:{model_name}] Chunk {idx}/{len(chunks)} mengekstrak {len(parsed)} kandidat soal.")
+                        all_parsed.extend(parsed)
+                    any_success = True
+                    chunk_done = True
+                    break
+                except Exception as exc:
+                    err_str = str(exc)
+                    if "404" in err_str or "NOT_FOUND" in err_str:
+                        print(f"[WARN] Model {model_name} tidak tersedia (404), beralih ke model fallback...")
+                        break
+                    wait_sec = 6 * (attempt + 1)
+                    print(f"[WARN] Gemini ({model_name}) chunk {idx} gagal ({attempt + 1}/3): {exc}. Menunggu {wait_sec}d...")
+                    time.sleep(wait_sec)
+            if chunk_done:
                 break
-            except Exception as exc:
-                wait_sec = 6 * (attempt + 1)
-                print(f"[WARN] Gemini chunk {idx} gagal ({attempt + 1}/3): {exc}. Menunggu {wait_sec}d...")
-                time.sleep(wait_sec)
 
         time.sleep(3)
 
-    return all_parsed
+    return all_parsed, any_success
 
 
 def push_to_supabase_staging(items: list[dict]) -> None:
@@ -559,6 +576,7 @@ def main() -> None:
     snapshot_dir = RAW_CACHE_DIR / today_str
     raw_documents: list[tuple[str, str]] = []
 
+    logs = load_json(CRAWL_LOGS_FILE, {}) if not args.replay_from else {}
     if args.replay_from:
         replay_dir = Path(args.replay_from)
         for txt_file in sorted(replay_dir.glob("*.txt")):
@@ -566,7 +584,6 @@ def main() -> None:
         print(f"[REPLAY] Memuat {len(raw_documents)} dokumen mentah dari {replay_dir}")
     else:
         sources = load_json(SOURCES_FILE, [])
-        logs = load_json(CRAWL_LOGS_FILE, {})
         for src in sources:
             if not src.get("enabled"):
                 continue
@@ -585,18 +602,23 @@ def main() -> None:
                     raw_documents.append((art_url, text))
                 time.sleep(2)
 
-        save_json(CRAWL_LOGS_FILE, logs)
-
     validated_items: list[dict] = []
     rejected_stats: dict[str, int] = {}
     for src_url, raw_text in raw_documents:
-        extracted = format_with_gemini_batches(raw_text)
+        extracted, ai_ok = format_with_gemini_batches(raw_text)
+        # Jika AI gagal total (misal 404/429), batalkan penandaan selesai di crawl_logs agar dicoba ulang besok
+        if not ai_ok and not args.replay_from and src_url in logs:
+            logs.pop(src_url, None)
+            continue
         for raw_item in extracted:
             ok, reason, clean_item = sanitize_and_validate_item(raw_item, source_url=src_url)
             if ok:
                 validated_items.append(clean_item)
             else:
                 rejected_stats[reason] = rejected_stats.get(reason, 0) + 1
+
+    if not args.replay_from:
+        save_json(CRAWL_LOGS_FILE, logs)
     if rejected_stats:
         print(f"[QUALITY GATE] Ringkasan ditolak: {rejected_stats}")
 
