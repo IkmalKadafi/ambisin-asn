@@ -294,6 +294,79 @@ def extract_pdf_links_from_html(html_text: str, base_url: str) -> list[str]:
     return found[:3]
 
 
+def _list_gdrive_embedded_entries(folder_id: str) -> list[dict]:
+    embed_url = f"https://drive.google.com/embeddedfolderview?id={folder_id}#list"
+    try:
+        resp = requests.get(embed_url, headers={"User-Agent": USER_AGENT}, timeout=20)
+        resp.raise_for_status()
+    except requests.RequestException as exc:
+        print(f"[WARN GDRIVE] Gagal membuka folder {folder_id}: {exc}")
+        return []
+
+    entries = []
+    pattern = re.compile(
+        r'<div class="flip-entry" id="entry-([^"]+)"[\s\S]*?<a href="([^"]+)"[\s\S]*?<div class="flip-entry-title">([^<]+)</div>',
+        re.IGNORECASE,
+    )
+    for m in pattern.finditer(resp.text):
+        fid = m.group(1).strip()
+        href = html.unescape(m.group(2).strip())
+        title = html.unescape(m.group(3).strip())
+        entries.append({
+            "id": fid,
+            "name": title,
+            "is_folder": "/folders/" in href,
+        })
+    return entries
+
+
+def discover_gdrive_folder_pdfs(source: dict, logs: dict) -> list[str]:
+    """Telusuri folder publik Google Drive (hingga kedalaman 2 subfolder) untuk menemukan PDF bank soal baru."""
+    folder_id = source.get("folder_id") or ""
+    if not folder_id:
+        m = re.search(r"/folders/([a-zA-Z0-9_-]+)", source.get("url", ""))
+        folder_id = m.group(1) if m else ""
+    if not folder_id:
+        return []
+
+    max_new = int(source.get("max_new_pdfs_per_run", 4))
+    exc_pat = source.get(
+        "exclude_pattern",
+        r"scanbook|formasi|jadwal|surat\s+lamaran|surat\s+pernyataan|tracker|panduan\s+pembuatan\s+akun",
+    )
+    exc_re = re.compile(exc_pat, re.IGNORECASE) if exc_pat else None
+
+    queue: list[tuple[str, int]] = [(folder_id, 0)]
+    visited_folders = set()
+    candidates: list[str] = []
+
+    while queue and len(candidates) < max_new:
+        curr_fid, depth = queue.pop(0)
+        if curr_fid in visited_folders:
+            continue
+        visited_folders.add(curr_fid)
+
+        for item in _list_gdrive_embedded_entries(curr_fid):
+            if item["is_folder"] and depth < 2:
+                queue.append((item["id"], depth + 1))
+                continue
+            if not item["name"].lower().endswith(".pdf"):
+                continue
+            if exc_re and exc_re.search(item["name"]):
+                continue
+            dl_url = f"https://drive.google.com/uc?export=download&id={item['id']}"
+            entry = logs.get(dl_url, {})
+            if entry.get("last_success_at") or entry.get("status") == "PAUSED":
+                continue
+            candidates.append(dl_url)
+            if len(candidates) >= max_new:
+                break
+        time.sleep(0.5)
+
+    print(f"[GDRIVE DISCOVER] {source['name']}: ditemukan {len(candidates)} file PDF soal baru.")
+    return candidates
+
+
 def fetch_pdf_incremental(
     pdf_url: str,
     frequency: str,
@@ -873,6 +946,22 @@ def main() -> None:
                         pdf_text = fetch_pdf_incremental(pdf_link, "ONCE", logs, snapshot_dir, max_pages=20)
                         if pdf_text:
                             raw_documents.append((src_name, pdf_link, pdf_text, "extract", {}))
+                    time.sleep(1.5)
+
+            elif src_type == "gdrive_folder":
+                pdf_urls = discover_gdrive_folder_pdfs(src, logs)
+                for p_url in pdf_urls:
+                    if len(raw_documents) >= MAX_DOCUMENTS_PER_RUN:
+                        break
+                    pdf_text = fetch_pdf_incremental(
+                        p_url,
+                        "ONCE",
+                        logs,
+                        snapshot_dir,
+                        max_pages=int(src.get("max_pages_pdf", 22)),
+                    )
+                    if pdf_text:
+                        raw_documents.append((src_name, p_url, pdf_text, "extract", src))
                     time.sleep(1.5)
 
             elif src_type in ("pdf_url", "official_doc"):

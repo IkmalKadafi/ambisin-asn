@@ -3,73 +3,288 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AmbisinASN — LMS Latihan Soal & Simulasi CAT CPNS</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <title>AmbisinASN — Sanctuary Belajar, Bank Soal & Pusat Formasi CASN 2026</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace']
+          },
+          colors: {
+            // Remap generic indigo/violet/slate into Bespoke Nusantara Civic Sanctuary palette:
+            // Deep Botanical Jade + Burnished Brass + Warm Travertine Parchment
+            indigo: {
+              50: '#F1F7F4',
+              100: '#DCECE4',
+              200: '#BBDACB',
+              300: '#8CC0A9',
+              400: '#579E82',
+              500: '#2D7A5E',
+              600: '#185C43',
+              700: '#124835',
+              800: '#0E392B',
+              900: '#0A291F',
+              950: '#061913'
+            },
+            violet: {
+              50: '#FBF6EE',
+              100: '#F5E9D3',
+              500: '#B7791F',
+              600: '#975A16',
+              700: '#784411'
+            },
+            slate: {
+              50: '#FAF7F2',
+              100: '#F2ECE1',
+              200: '#E5DDD0',
+              300: '#D0C4B2',
+              400: '#9C8F7E',
+              500: '#6E6356',
+              600: '#52493F',
+              700: '#3A332C',
+              800: '#241F1B',
+              900: '#161311',
+              950: '#0D0B0A'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
-    .fade-in { animation: fadeIn 0.18s ease-out; }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    :root {
+      --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+      color: #1A1614;
+      background-color: #12100E;
+      min-height: 100dvh;
+      overflow-x: hidden;
+    }
+
+    .font-editorial {
+      font-family: 'Instrument Serif', Georgia, serif;
+      letter-spacing: -0.015em;
+    }
+
+    /* Fixed Architectural Sanctuary Backdrop (GPU-composited, zero scroll repaint) */
+    .sanctuary-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: -3;
+      background-image: url('./assets/bg-atmosphere.jpg');
+      background-size: cover;
+      background-position: center 38%;
+      background-repeat: no-repeat;
+      transform: scale(1.02);
+    }
+
+    .sanctuary-scrim {
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      background:
+        radial-gradient(circle at 18% 16%, rgba(217, 155, 78, 0.16) 0%, transparent 48%),
+        radial-gradient(circle at 84% 12%, rgba(20, 83, 61, 0.28) 0%, transparent 52%),
+        linear-gradient(180deg, rgba(16, 14, 12, 0.62) 0%, rgba(19, 16, 14, 0.48) 38%, rgba(15, 13, 11, 0.76) 100%);
+    }
+
+    /* Fixed Film-Grain Paper Texture (pointer-events-none, z-index disciplined) */
+    .sanctuary-grain {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      pointer-events: none;
+      opacity: 0.032;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    /* Double-Bezel (Doppelrand) Tactile Hardware Containers */
+    .bezel-shell {
+      padding: 0.42rem;
+      border-radius: 2rem;
+      background: rgba(250, 246, 238, 0.12);
+      box-shadow:
+        0 24px 60px -18px rgba(8, 7, 6, 0.48),
+        inset 0 1px 0 rgba(255, 248, 235, 0.22);
+      border: 1px solid rgba(255, 244, 224, 0.16);
+    }
+
+    .bezel-core {
+      border-radius: calc(2rem - 0.42rem);
+      background: rgba(252, 249, 243, 0.95);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      border: 1px solid rgba(28, 25, 23, 0.06);
+    }
+
+    /* Upgrade standard app cards into tactile warm alabaster surfaces without backdrop-blur on scroll */
+    #app-root .bg-white {
+      background-color: rgba(252, 249, 243, 0.95) !important;
+      border-color: rgba(36, 31, 27, 0.08) !important;
+      box-shadow:
+        0 18px 42px -18px rgba(10, 8, 6, 0.34),
+        inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+    }
+
+    /* Custom Spring Physics */
+    .spring-transition,
+    button,
+    a,
+    select,
+    input {
+      transition-property: transform, opacity, background-color, color, border-color, box-shadow;
+      transition-duration: 420ms;
+      transition-timing-function: var(--ease-spring);
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    /* Entry Choreography */
+    .fade-in {
+      animation: sanctuaryReveal 620ms var(--ease-spring) both;
+    }
+
+    .reveal-on-scroll {
+      opacity: 0;
+      transform: translateY(20px);
+      transition: opacity 680ms var(--ease-spring), transform 680ms var(--ease-spring);
+    }
+
+    .reveal-on-scroll.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @keyframes sanctuaryReveal {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Hamburger 2-line morph to X */
+    .burger-line {
+      transition: transform 450ms var(--ease-spring), opacity 300ms var(--ease-spring);
+    }
+    .menu-open .burger-top {
+      transform: translateY(4px) rotate(45deg);
+    }
+    .menu-open .burger-bottom {
+      transform: translateY(-4px) rotate(-45deg);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+      .reveal-on-scroll {
+        opacity: 1 !important;
+        transform: none !important;
+      }
+    }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col selection:bg-indigo-100 selection:text-indigo-900">
+<body class="min-h-[100dvh] flex flex-col selection:bg-indigo-200 selection:text-indigo-950">
+
+  <!-- Fixed Architectural Sanctuary Layers -->
+  <div class="sanctuary-backdrop" aria-hidden="true"></div>
+  <div class="sanctuary-scrim" aria-hidden="true"></div>
+  <div class="sanctuary-grain" aria-hidden="true"></div>
 
   <!-- Toast Container -->
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm"></div>
 
-  <!-- Top Navbar -->
-  <header class="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-30">
-    <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3 cursor-pointer shrink-0" onclick="App.navigate('dashboard')">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center font-extrabold text-lg shadow-sm">
-          A
+  <!-- Detached Floating Glass Pill Island Navbar -->
+  <header class="sticky top-4 z-30 px-4">
+    <div class="max-w-6xl mx-auto rounded-full bg-stone-950/75 backdrop-blur-2xl ring-1 ring-amber-100/15 shadow-[0_22px_50px_-14px_rgba(0,0,0,0.65)] px-3.5 sm:px-5 h-16 flex items-center justify-between gap-2">
+      <!-- Brand Emblem -->
+      <div class="flex items-center gap-3 cursor-pointer shrink-0 group" onclick="App.navigate('dashboard')">
+        <div class="w-10 h-10 rounded-full bg-gradient-to-br from-amber-200 via-amber-400 to-amber-700 p-[1.5px] shadow-sm">
+          <div class="w-full h-full rounded-full bg-stone-950 flex items-center justify-center">
+            <span class="font-editorial italic text-amber-200 text-xl leading-none">A</span>
+          </div>
         </div>
-        <div>
-          <span class="font-extrabold text-slate-900 tracking-tight">AmbisinASN</span>
-          <span id="mode-badge" class="ml-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-            Mode Demo
-          </span>
+        <div class="leading-tight">
+          <div class="flex items-center gap-2">
+            <span class="font-extrabold text-stone-100 tracking-tight text-sm sm:text-base">Ambisin<span class="font-editorial italic font-normal text-amber-300 text-lg">ASN</span></span>
+            <span id="mode-badge" class="text-[10px] uppercase tracking-[0.16em] font-bold px-2.5 py-0.5 rounded-full bg-amber-400/15 text-amber-200 ring-1 ring-amber-300/25">
+              Live Sanctuary
+            </span>
+          </div>
+          <p class="hidden sm:block text-[10px] uppercase tracking-[0.2em] text-stone-400">KepmenPANRB 674/2026 &bull; CAT Mastery</p>
         </div>
       </div>
 
-      <nav class="hidden md:flex items-center gap-1 bg-slate-100/80 p-1 rounded-xl">
-        <button data-nav="dashboard" onclick="App.navigate('dashboard')" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium text-slate-600 transition">
-          Dashboard
+      <!-- Desktop Island Links -->
+      <nav aria-label="Navigasi Utama" class="hidden lg:flex items-center gap-1 bg-white/[0.06] p-1 rounded-full ring-1 ring-white/10">
+        <button data-nav="dashboard" onclick="App.navigate('dashboard')" class="nav-btn px-4 py-1.5 rounded-full text-xs font-semibold text-stone-300 hover:text-white">
+          Ikhtisar
         </button>
-        <button data-nav="learn" onclick="App.navigate('learn')" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium text-slate-600 transition">
+        <button data-nav="learn" onclick="App.navigate('learn')" class="nav-btn px-4 py-1.5 rounded-full text-xs font-semibold text-stone-300 hover:text-white">
           Mode Belajar
         </button>
-        <button data-nav="bank" onclick="App.navigate('bank')" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium text-slate-600 transition">
+        <button data-nav="bank" onclick="App.navigate('bank')" class="nav-btn px-4 py-1.5 rounded-full text-xs font-semibold text-stone-300 hover:text-white">
           Bank Soal
         </button>
-        <button data-nav="cat" onclick="App.navigate('cat')" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium text-slate-600 transition">
+        <button data-nav="cat" onclick="App.navigate('cat')" class="nav-btn px-4 py-1.5 rounded-full text-xs font-semibold text-stone-300 hover:text-white">
           Simulasi CAT
+        </button>
+        <button data-nav="info" onclick="App.navigate('info')" class="nav-btn px-4 py-1.5 rounded-full text-xs font-semibold text-amber-200 hover:text-white flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+          <span>Pusat Info 2026</span>
         </button>
       </nav>
 
-      <div id="auth-area" class="flex items-center gap-2"></div>
-    </div>
-
-    <!-- Mobile Nav -->
-    <div class="md:hidden border-t border-slate-100 flex justify-around py-1.5 bg-white text-xs font-semibold">
-      <button data-nav-m="dashboard" onclick="App.navigate('dashboard')" class="px-2.5 py-1.5 rounded-lg text-slate-600">Dashboard</button>
-      <button data-nav-m="learn" onclick="App.navigate('learn')" class="px-2.5 py-1.5 rounded-lg text-slate-600">Belajar</button>
-      <button data-nav-m="bank" onclick="App.navigate('bank')" class="px-2.5 py-1.5 rounded-lg text-slate-600">Bank Soal</button>
-      <button data-nav-m="cat" onclick="App.navigate('cat')" class="px-2.5 py-1.5 rounded-lg text-slate-600">CAT</button>
+      <!-- Auth + Mobile Hamburger Trigger -->
+      <div class="flex items-center gap-2">
+        <div id="auth-area" class="flex items-center gap-2"></div>
+        <button id="mobile-menu-toggle" type="button" aria-label="Buka menu navigasi" aria-expanded="false" onclick="App.toggleMobileMenu()" class="lg:hidden w-10 h-10 rounded-full bg-white/10 ring-1 ring-white/15 flex flex-col items-center justify-center gap-1.5 text-stone-100">
+          <span class="burger-line burger-top w-4 h-[1.5px] bg-current block"></span>
+          <span class="burger-line burger-bottom w-4 h-[1.5px] bg-current block"></span>
+        </button>
+      </div>
     </div>
   </header>
 
-  <!-- Main Workspace -->
-  <main id="app-root" class="flex-1 max-w-6xl w-full mx-auto px-4 py-6"></main>
+  <!-- Fullscreen Glass Mobile Navigation Overlay -->
+  <div id="mobile-nav-overlay" class="fixed inset-0 z-40 hidden bg-stone-950/88 backdrop-blur-3xl flex-col justify-between p-8 text-stone-100" role="dialog" aria-modal="true" aria-label="Menu Navigasi Mobile">
+    <div class="pt-20 space-y-3 max-w-md mx-auto w-full">
+      <p class="text-[10px] uppercase tracking-[0.25em] text-amber-300/80 mb-4">Navigasi Ruang Belajar</p>
+      <button data-nav-m="dashboard" onclick="App.navigate('dashboard'); App.closeMobileMenu();" class="w-full text-left py-3 px-5 rounded-2xl text-2xl font-editorial italic text-stone-200 hover:bg-white/10">01 &mdash; Ikhtisar &amp; Analitik</button>
+      <button data-nav-m="learn" onclick="App.navigate('learn'); App.closeMobileMenu();" class="w-full text-left py-3 px-5 rounded-2xl text-2xl font-editorial italic text-stone-200 hover:bg-white/10">02 &mdash; Study Plan Terarah</button>
+      <button data-nav-m="bank" onclick="App.navigate('bank'); App.closeMobileMenu();" class="w-full text-left py-3 px-5 rounded-2xl text-2xl font-editorial italic text-stone-200 hover:bg-white/10">03 &mdash; Eksplorasi Bank Soal</button>
+      <button data-nav-m="cat" onclick="App.navigate('cat'); App.closeMobileMenu();" class="w-full text-left py-3 px-5 rounded-2xl text-2xl font-editorial italic text-stone-200 hover:bg-white/10">04 &mdash; Simulasi CAT BKN</button>
+      <button data-nav-m="info" onclick="App.navigate('info'); App.closeMobileMenu();" class="w-full text-left py-3 px-5 rounded-2xl text-2xl font-editorial italic text-amber-300 hover:bg-white/10">05 &mdash; Pusat Formasi &amp; Info 2026</button>
+    </div>
+    <p class="text-center text-xs text-stone-400">Tekan ESC atau pilih menu untuk menutup</p>
+  </div>
 
-  <footer class="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
-    AmbisinASN LMS &bull; KepmenPANRB 674/2026 Ready &bull; Cloudflare Pages + Supabase + Google Sheets + GitHub Actions
+  <!-- Main Sanctuary Workspace -->
+  <main id="app-root" class="flex-1 max-w-6xl w-full mx-auto px-4 py-8 sm:py-12"></main>
+
+  <!-- Subtle Architectural Footer -->
+  <footer class="mt-auto py-8 px-4">
+    <div class="max-w-6xl mx-auto rounded-full bg-stone-950/65 ring-1 ring-white/10 px-6 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-stone-300">
+      <span><strong class="text-amber-200 font-semibold">AmbisinASN</strong> &mdash; Nusantara Civic Learning Sanctuary</span>
+      <span class="font-mono text-[10px] text-stone-400">KepmenPANRB 674/2026 &bull; Surat BKN 7758/2026 &bull; Zero-Cost Cloud Architecture</span>
+    </div>
   </footer>
 
   <script src="./config.js"></script>
   <script src="./demo-bank.js"></script>
+  <script src="./info-hub.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

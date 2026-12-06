@@ -141,19 +141,22 @@ for (const rel of [
   assert.ok(fs.existsSync(full) && fs.statSync(full).size > 200, `File ${rel} wajib ada dan terisi lengkap`);
 }
 
-// 10. Verifikasi High-Volume Gap-Driven Crawler + PDF Harvester + Frontend Import/Redundancy
+// 10. Verifikasi High-Volume Gap-Driven Crawler + 9 GDrive Folders + Pusat Info CASN + Sanctuary UI
 const sourcesJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'crawler', 'sources.json'), 'utf8'));
 const enabledSources = sourcesJson.filter(s => s.enabled);
-assert.ok(enabledSources.length >= 8, `Harus ada minimal 8 sumber aktif volume besar, ditemukan ${enabledSources.length}`);
-const totalArticleCap = enabledSources.reduce((acc, s) => acc + (s.max_new_articles_per_run || 0), 0);
-assert.ok(totalArticleCap >= 40, `Kapasitas tarikan mentah per run harus >= 40 artikel, sekarang ${totalArticleCap}`);
+assert.ok(enabledSources.length >= 14, `Harus ada minimal 14 sumber aktif (9 GDrive + portal web), ditemukan ${enabledSources.length}`);
+const gdriveSources = enabledSources.filter(s => s.type === 'gdrive_folder');
+assert.strictEqual(gdriveSources.length, 9, `Wajib ada tepat 9 sumber gdrive_folder aktif, ditemukan ${gdriveSources.length}`);
+const totalHarvestCap = enabledSources.reduce((acc, s) => acc + (s.max_new_articles_per_run || s.max_new_pdfs_per_run || 0), 0);
+assert.ok(totalHarvestCap >= 45, `Kapasitas tarikan mentah per run harus >= 45 dokumen, sekarang ${totalHarvestCap}`);
 for (const s of enabledSources) {
   assert.ok(s.priority_tag, `Sumber ${s.name} wajib punya priority_tag untuk Gap-Driven Crawler`);
-  assert.ok(s.exclude_pattern, `Sumber ${s.name} wajib punya exclude_pattern anti-berita`);
+  if (s.type === 'tag_index') assert.ok(s.exclude_pattern, `Sumber tag_index ${s.name} wajib punya exclude_pattern anti-berita`);
+  if (s.type === 'gdrive_folder') assert.ok(s.folder_id, `Sumber gdrive_folder ${s.name} wajib punya folder_id`);
 }
 
 const crawlerPy = fs.readFileSync(path.join(rootDir, 'crawler', 'main.py'), 'utf8');
-for (const fn of ['compute_gap_priority_map', 'fetch_pdf_incremental', 'SCAN_ONLY_PDF', 'looks_like_question_page', 'is_source_in_cooldown', 'official_doc']) {
+for (const fn of ['compute_gap_priority_map', 'discover_gdrive_folder_pdfs', 'fetch_pdf_incremental', 'SCAN_ONLY_PDF', 'looks_like_question_page', 'is_source_in_cooldown', 'official_doc']) {
   assert.ok(crawlerPy.includes(fn), `crawler/main.py wajib memuat ${fn}`);
 }
 const reqTxt = fs.readFileSync(path.join(rootDir, 'crawler', 'requirements.txt'), 'utf8');
@@ -164,9 +167,27 @@ assert.ok(schemaSql2.includes('check_question_redundancy'), 'schema.sql wajib pu
 assert.ok(schemaSql2.includes('submit_user_questions_to_staging'), 'schema.sql wajib punya RPC submit_user_questions_to_staging');
 assert.ok(schemaSql2.includes('REVOKE EXECUTE ON FUNCTION public.submit_user_questions_to_staging(JSONB) FROM anon'), 'submit_user_questions_to_staging wajib direvoke dari anon');
 
+// Verifikasi Pusat Info CASN 2026 & Visual Design System
+const infoHubSrc = fs.readFileSync(path.join(rootDir, 'frontend', 'info-hub.js'), 'utf8');
+const infoCtx = { window: {} };
+vm.createContext(infoCtx);
+vm.runInContext(infoHubSrc, infoCtx);
+const hub = infoCtx.window.CASN_INFO_HUB;
+assert.ok(hub && hub.formasiDocs.length >= 12, 'CASN_INFO_HUB wajib memiliki minimal 12 dokumen formasi 2026');
+assert.ok(hub.jadwal2026.length >= 15, 'CASN_INFO_HUB wajib memuat jadwal resmi BKN 2026/2027');
+assert.strictEqual(hub.koleksiRepositori.length, 9, 'CASN_INFO_HUB wajib memuat 9 repositori Google Drive');
+
+const bgAsset = path.join(rootDir, 'frontend', 'assets', 'bg-atmosphere.jpg');
+assert.ok(fs.existsSync(bgAsset) && fs.statSync(bgAsset).size > 50000, 'Gambar background kustom bg-atmosphere.jpg wajib ada (>50KB)');
+
+const indexHtml = fs.readFileSync(path.join(rootDir, 'frontend', 'index.html'), 'utf8');
+assert.ok(!indexHtml.includes('family=Inter'), 'Font mainstream Inter dilarang digunakan di index.html');
+assert.ok(indexHtml.includes('Plus+Jakarta+Sans') && indexHtml.includes('Instrument+Serif'), 'Wajib memakai Plus Jakarta Sans & Instrument Serif');
+assert.ok(indexHtml.includes('bg-atmosphere.jpg') && indexHtml.includes('bezel-shell') && indexHtml.includes('data-nav="info"'), 'Wajib memuat custom background, bezel-shell, dan tab Pusat Info');
+
 const appJsSrc = fs.readFileSync(path.join(rootDir, 'frontend', 'app.js'), 'utf8');
-for (const sym of ['openImportModal', 'ensurePdfJsLoaded', 'parseRawQuestionsInput', 'runRedundancyCheck', 'submitCheckedImportQuestions']) {
+for (const sym of ['openImportModal', 'ensurePdfJsLoaded', 'parseRawQuestionsInput', 'runRedundancyCheck', 'submitCheckedImportQuestions', 'renderInfoHub', 'openDrivePreviewModal']) {
   assert.ok(appJsSrc.includes(sym), `frontend/app.js wajib memuat ${sym}`);
 }
 
-console.log(`✅ Semua pengujian & security regression test lulus! (${questions.length} soal, ${rules.length} rule formasi, ${enabledSources.length} sumber crawler aktif [cap ${totalArticleCap} art/run], PDF+Redundancy RPC aktif).`);
+console.log(`✅ Semua pengujian lulus! (${questions.length} demo soal, ${enabledSources.length} sumber crawler aktif [9 GDrive + web, cap ${totalHarvestCap}/run], ${hub.formasiDocs.length} dokumen Formasi 2026, Custom Sanctuary UI aktif).`);

@@ -1,5 +1,104 @@
 [
   {
+    "name": "GDrive #2 — Soal & Pembahasan CPNS + Subfolder SKB",
+    "type": "gdrive_folder",
+    "priority_tag": "SKB",
+    "url": "https://drive.google.com/drive/folders/13zSAg5own5wGj0B4lidF3-9emOdg5cKe",
+    "folder_id": "13zSAg5own5wGj0B4lidF3-9emOdg5cKe",
+    "max_new_pdfs_per_run": 4,
+    "max_pages_pdf": 25,
+    "enabled": true,
+    "note": "Koleksi lengkap PDF SKB (Kehakiman, Perhubungan, Pertanahan, Kesehatan, Pertanian) serta modul TWK, TIU, TKP."
+  },
+  {
+    "name": "GDrive #8 — Asupan Otak Sebelum SKD (FR, SKB, TIU, TKP, TWK)",
+    "type": "gdrive_folder",
+    "priority_tag": "SKB",
+    "url": "https://drive.google.com/drive/folders/1LsN4hKBuXWV32nT0DirMWP2713tP8qYH",
+    "folder_id": "1LsN4hKBuXWV32nT0DirMWP2713tP8qYH",
+    "max_new_pdfs_per_run": 4,
+    "max_pages_pdf": 25,
+    "enabled": true,
+    "note": "Berisi subfolder FR, SKB, TIU HOTS, Kartu Sakti TKP, dan Rangkuman TWK."
+  },
+  {
+    "name": "GDrive #3 — Amunisi SKD CPNS (10 Paket Simulasi Lengkap)",
+    "type": "gdrive_folder",
+    "priority_tag": "SKD",
+    "url": "https://drive.google.com/drive/folders/18moUJITS1hexPiDap5YZccfQX7f2-mXD",
+    "folder_id": "18moUJITS1hexPiDap5YZccfQX7f2-mXD",
+    "max_new_pdfs_per_run": 3,
+    "max_pages_pdf": 35,
+    "enabled": true,
+    "note": "Paket lengkap 110 soal Simulasi CPNS 2024-2025 beserta kunci jawaban dan pembahasan."
+  },
+  {
+    "name": "GDrive #9 — CPNS + Formasi 2026 & Paket Simulasi TryOut",
+    "type": "gdrive_folder",
+    "priority_tag": "SKD",
+    "url": "https://drive.google.com/drive/folders/1gAbl4vxWP8E1P_48JNvBlKQJ9mVoKKwh",
+    "folder_id": "1gAbl4vxWP8E1P_48JNvBlKQJ9mVoKKwh",
+    "max_new_pdfs_per_run": 3,
+    "max_pages_pdf": 30,
+    "enabled": true,
+    "note": "Subfolder Simulasi & TryOut CPNS, Latihan Soal SKD, dan Bank Soal HOTS (otomatis melewati dokumen administrasi/formasi)."
+  },
+  {
+    "name": "GDrive #4 — Sukses CPNS 2026 (Bank Soal & TryOut)",
+    "type": "gdrive_folder",
+    "priority_tag": "TWK",
+    "url": "https://drive.google.com/drive/folders/1itq1qh1PomkPjqnWi09Az7ptHyIK3G_q",
+    "folder_id": "1itq1qh1PomkPjqnWi09Az7ptHyIK3G_q",
+    "max_new_pdfs_per_run": 3,
+    "max_pages_pdf": 25,
+    "enabled": true,
+    "note": "Koleksi Bank Soal TWK, TIU, TKP dan TryOut Sukses CPNS 2026."
+  },
+  {
+    "name": "GDrive #6 — Materi & Latihan Soal CPNS 2026 (FR & E-Book)",
+    "type": "gdrive_folder",
+    "priority_tag": "SKD",
+    "url": "https://drive.google.com/drive/folders/1AAPslxn-n8seA3yCAVDRC7IslYLiMRqm",
+    "folder_id": "1AAPslxn-n8seA3yCAVDRC7IslYLiMRqm",
+    "max_new_pdfs_per_run": 3,
+    "max_pages_pdf": 25,
+    "enabled": true,
+    "note": "Latihan Soal SKD FR 2024, TWK, TIU, TKP, dan E-Book HOTS."
+  },
+  {
+    "name": "GDrive #7 — Kumpulan Soal TIU & Bank Soal KanalCASN",
+    "type": "gdrive_folder",
+    "priority_tag": "TIU",
+    "url": "https://drive.google.com/drive/folders/12FkV5MVSzUqaZaKfFGYO6YJU9a07fS8c",
+    "folder_id": "12FkV5MVSzUqaZaKfFGYO6YJU9a07fS8c",
+    "max_new_pdfs_per_run": 3,
+    "max_pages_pdf": 20,
+    "enabled": true,
+    "note": "Paket latihan soal TIU numerik, verbal, dan figural beserta Bank Soal Ebook."
+  },
+  {
+    "name": "GDrive #1 — Kumpulan Ebook & Paket Bongkar CPNS",
+    "type": "gdrive_folder",
+    "priority_tag": "SKD",
+    "url": "https://drive.google.com/drive/folders/1mK4x6Xl8f2ITdbfiUmVeizyf10n1ut11",
+    "folder_id": "1mK4x6Xl8f2ITdbfiUmVeizyf10n1ut11",
+    "max_new_pdfs_per_run": 3,
+    "max_pages_pdf": 25,
+    "enabled": true,
+    "note": "Koleksi E-Book CPNS 1 & 2, Latihan Soal SKD, dan Paket Bongkar CPNS."
+  },
+  {
+    "name": "GDrive #5 — TIU Lengkap & Asesmen Diagnostik",
+    "type": "gdrive_folder",
+    "priority_tag": "TIU",
+    "url": "https://drive.google.com/drive/folders/1akhqFjGi4GHfdA2UtgXc0DHLHeKltFoE",
+    "folder_id": "1akhqFjGi4GHfdA2UtgXc0DHLHeKltFoE",
+    "max_new_pdfs_per_run": 2,
+    "max_pages_pdf": 20,
+    "enabled": true,
+    "note": "Latihan soal TIU terstruktur dan asesmen diagnostik 4 tahap."
+  },
+  {
     "name": "Katadata — Tag Soal SKB CPNS (25-50 Soal/Artikel)",
     "type": "tag_index",
     "priority_tag": "SKB",
@@ -9,11 +108,11 @@
     "exclude_pattern": "jadwal|kapan|passing-grade|sanksi|syarat|pendaftaran|diserahkan|bocorannya",
     "max_pages": 3,
     "page_param": "/{offset10}",
-    "max_new_articles_per_run": 6,
+    "max_new_articles_per_run": 5,
     "auto_discover_pdfs": true,
     "frequency": "DAILY",
     "enabled": true,
-    "note": "Sumber utama artikel kumpulan 25-50 soal SKB per instansi/jabatan (Auditor, Kemenkumham, Kejaksaan, Kemenag, dll.)."
+    "note": "Sumber artikel kumpulan 25-50 soal SKB per instansi/jabatan."
   },
   {
     "name": "Detik — Tag Soal SKB CPNS",
@@ -25,35 +124,19 @@
     "exclude_pattern": "jadwal|kapan|passing-grade|sanksi|syarat|pendaftaran|kisi-kisi-dan-bobot|link-try-out",
     "max_pages": 3,
     "page_param": "/?sortby=time&page={page}",
-    "max_new_articles_per_run": 5,
+    "max_new_articles_per_run": 4,
     "auto_discover_pdfs": true,
     "frequency": "DAILY",
     "enabled": true,
     "note": "Kumpulan soal SKB CPNS terbuka di portal Detik dengan paginasi multi-halaman."
   },
   {
-    "name": "Katadata — Tag Contoh Soal CPNS (25-45 Soal/Artikel)",
+    "name": "Katadata — Tag Contoh Soal CPNS & FR HOTS (Al Faiz / Viracun Style)",
     "type": "tag_index",
     "priority_tag": "SKD",
     "url": "https://katadata.co.id/tags/contoh-soal-cpns",
     "link_pattern": "https://katadata\\.co\\.id/(?:lifestyle|info|berita)/[^\"']+",
-    "keyword_pattern": "contoh-soal|latihan-soal|\\d+-soal|twk|tiu|tkp",
-    "exclude_pattern": "jadwal|kapan|passing-grade|sanksi|syarat|pendaftaran|diserahkan|bocorannya",
-    "max_pages": 3,
-    "page_param": "/{offset10}",
-    "max_new_articles_per_run": 6,
-    "auto_discover_pdfs": true,
-    "frequency": "DAILY",
-    "enabled": true,
-    "note": "Artikel padat berisi 25-45 soal TWK, TIU (Silogisme, Analogi, Sinonim), dan TKP beserta kunci jawaban."
-  },
-  {
-    "name": "Katadata — Tag Soal CPNS",
-    "type": "tag_index",
-    "priority_tag": "SKD",
-    "url": "https://katadata.co.id/tags/soal-cpns",
-    "link_pattern": "https://katadata\\.co\\.id/(?:lifestyle|info|berita)/[^\"']+",
-    "keyword_pattern": "contoh-soal|latihan-soal|\\d+-soal|twk|tiu|tkp|skb",
+    "keyword_pattern": "contoh-soal|latihan-soal|\\d+-soal|twk|tiu|tkp|fr-cpns|hots",
     "exclude_pattern": "jadwal|kapan|passing-grade|sanksi|syarat|pendaftaran|diserahkan|bocorannya",
     "max_pages": 3,
     "page_param": "/{offset10}",
@@ -61,10 +144,10 @@
     "auto_discover_pdfs": true,
     "frequency": "DAILY",
     "enabled": true,
-    "note": "Sumber lanjutan kumpulan soal SKD & SKB di Katadata."
+    "note": "Artikel padat berisi 25-45 soal HOTS TWK, TIU (penalaran cepat ala Al Faiz), dan penalaran kontekstual TWK/TKP (ala Viracun)."
   },
   {
-    "name": "Detik — Tag Contoh Soal TWK CPNS",
+    "name": "Detik — Tag Contoh Soal TWK CPNS (Penalaran & FR)",
     "type": "tag_index",
     "priority_tag": "TWK",
     "url": "https://www.detik.com/tag/contoh-soal-twk-cpns",
@@ -73,14 +156,14 @@
     "exclude_pattern": "jadwal|kapan|passing-grade|sanksi|syarat|pendaftaran|link-try-out",
     "max_pages": 3,
     "page_param": "/?sortby=time&page={page}",
-    "max_new_articles_per_run": 5,
+    "max_new_articles_per_run": 4,
     "auto_discover_pdfs": true,
     "frequency": "DAILY",
     "enabled": true,
-    "note": "Artikel khusus latihan soal TWK (Pilar Negara, Pancasila, UUD 1945, Bela Negara, Nasionalisme, Bahasa Indonesia)."
+    "note": "Artikel khusus latihan soal TWK penalaran HOTS."
   },
   {
-    "name": "Detik — Tag Contoh Soal TIU CPNS",
+    "name": "Detik — Tag Contoh Soal TIU CPNS (Numerik, Silogisme & Analitis)",
     "type": "tag_index",
     "priority_tag": "TIU",
     "url": "https://www.detik.com/tag/contoh-soal-tiu-cpns",
@@ -89,14 +172,14 @@
     "exclude_pattern": "jadwal|kapan|passing-grade|sanksi|syarat|pendaftaran|link-try-out",
     "max_pages": 3,
     "page_param": "/?sortby=time&page={page}",
-    "max_new_articles_per_run": 5,
+    "max_new_articles_per_run": 4,
     "auto_discover_pdfs": true,
     "frequency": "DAILY",
     "enabled": true,
-    "note": "Artikel khusus latihan soal TIU (Verbal, Silogisme, Deret Angka, Numerik, Penalaran Analitis)."
+    "note": "Artikel khusus latihan soal TIU."
   },
   {
-    "name": "Detik — Tag Contoh Soal TKP CPNS",
+    "name": "Detik — Tag Contoh Soal TKP CPNS (Pelayanan, Jejaring & Anti-Radikalisme)",
     "type": "tag_index",
     "priority_tag": "TKP",
     "url": "https://www.detik.com/tag/contoh-soal-tkp-cpns",
@@ -105,27 +188,11 @@
     "exclude_pattern": "jadwal|kapan|passing-grade|sanksi|syarat|pendaftaran|link-try-out",
     "max_pages": 3,
     "page_param": "/?sortby=time&page={page}",
-    "max_new_articles_per_run": 5,
+    "max_new_articles_per_run": 4,
     "auto_discover_pdfs": true,
     "frequency": "DAILY",
     "enabled": true,
-    "note": "Artikel khusus latihan soal TKP (Pelayanan Publik, Profesionalisme, Jejaring Kerja, TIK, Sosial Budaya, Anti-Radikalisme)."
-  },
-  {
-    "name": "Detik — Tag Contoh Soal SKD & CPNS Umum",
-    "type": "tag_index",
-    "priority_tag": "SKD",
-    "url": "https://www.detik.com/tag/contoh-soal-cpns",
-    "link_pattern": "https://[^\"']*detik\\.com/[^\"']*/d-\\d+/[^\"']*",
-    "keyword_pattern": "contoh-soal|latihan-soal|kumpulan-soal|\\d+-soal",
-    "exclude_pattern": "jadwal|kapan|passing-grade|sanksi|syarat|pendaftaran|link-try-out",
-    "max_pages": 3,
-    "page_param": "/?sortby=time&page={page}",
-    "max_new_articles_per_run": 5,
-    "auto_discover_pdfs": true,
-    "frequency": "DAILY",
-    "enabled": true,
-    "note": "Kumpulan paket contoh soal SKD campuran (TWK, TIU, TKP) di Detik multi-halaman."
+    "note": "Artikel khusus latihan soal TKP."
   },
   {
     "name": "Kompas — Tag Soal CPNS (Multi-Halaman)",
@@ -141,45 +208,13 @@
     "auto_discover_pdfs": true,
     "frequency": "DAILY",
     "enabled": true,
-    "note": "Artikel contoh soal CPNS terbuka dari Kompas (difilter ketat agar hanya artikel soal, bukan berita jadwal/sanksi)."
+    "note": "Artikel contoh soal CPNS terbuka dari Kompas."
   },
   {
     "name": "Suara — Tag Contoh Soal CPNS",
-    "type": "tag_index",
-    "priority_tag": "SKD",
+    "type": "gdrive_folder_or_tag_placeholder",
+    "enabled": false,
     "url": "https://www.suara.com/tag/contoh-soal-cpns",
-    "link_pattern": "https://[^\"']*suara\\.com/[^\"']*/\\d{4}/\\d{2}/\\d{2}/\\d+/[^\"']*",
-    "keyword_pattern": "contoh-soal|latihan-soal|kumpulan-soal|soal-cpns",
-    "exclude_pattern": "jadwal|kapan|passing-grade|pendaftaran|syarat",
-    "max_pages": 2,
-    "page_param": "?page={page}",
-    "max_new_articles_per_run": 4,
-    "auto_discover_pdfs": true,
-    "frequency": "DAILY",
-    "enabled": true,
-    "note": "Artikel kumpulan soal CPNS terbuka dari Suara.com."
-  },
-  {
-    "name": "Template — PDF Bank Soal Publik (Aktifkan dengan URL PDF Terverifikasi)",
-    "type": "pdf_url",
-    "priority_tag": "SKB",
-    "url": "https://example.go.id/modul-latihan-skb.pdf",
-    "max_pages_pdf": 30,
-    "frequency": "ONCE",
-    "enabled": false,
-    "note": "Ubah enabled=true dan isi URL PDF publik ber-text-layer (bukan hasil scan). Crawler otomatis skip jika PDF hasil scan gambar."
-  },
-  {
-    "name": "Template — Dokumen Regulasi / Kisi-Kisi Resmi Instansi (Official Doc Generator)",
-    "type": "official_doc",
-    "priority_tag": "SKB",
-    "target_tahap": "SKB",
-    "target_kategori": "Analis Hukum",
-    "target_instansi": "",
-    "url": "https://example.go.id/uu-asn-20-2023.pdf",
-    "max_pages_pdf": 20,
-    "frequency": "ONCE",
-    "enabled": false,
-    "note": "Menghasilkan soal HOTS orisinal yang terverifikasi kutipan pasal/bab langsung dari PDF regulasi/modul diklat resmi instansi."
+    "note": "Cadangan sumber tambahan."
   }
 ]

@@ -39,7 +39,7 @@ const App = {
       const badge = document.getElementById('mode-badge');
       if (badge) {
         badge.textContent = 'Live Cloud';
-        badge.className = 'ml-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+        badge.className = 'text-[10px] uppercase tracking-[0.16em] font-bold px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-300/30';
       }
 
       const { data: { session } } = await this.supabase.auth.getSession();
@@ -128,6 +128,12 @@ const App = {
     if (this._keyHandlerBound) return;
     this._keyHandlerBound = true;
     window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        this.closeMobileMenu();
+        document.getElementById('drive-preview-modal')?.remove();
+        document.getElementById('import-modal')?.remove();
+        document.getElementById('auth-modal')?.remove();
+      }
       if (!this.exam.active || this.currentView !== 'cat') return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
 
@@ -394,10 +400,11 @@ const App = {
 
     const profileBtn = this.profile
       ? `<button onclick="App.openProfileModal(false)" title="Klik untuk ganti formasi/instansi"
-          class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-semibold text-indigo-800 transition max-w-[230px] truncate">
-          ${this.escapeHtml(this.profile.nama)} &bull; ${this.escapeHtml(this.profile.jabatan)}
+          class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 ring-1 ring-white/15 text-xs font-semibold text-stone-100 max-w-[210px] truncate">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
+          <span class="truncate">${this.escapeHtml(this.profile.nama)} &bull; ${this.escapeHtml(this.profile.jabatan)}</span>
          </button>`
-      : `<button onclick="App.openProfileModal(true)" class="px-3 py-1.5 rounded-xl bg-amber-100 text-xs font-semibold text-amber-900">
+      : `<button onclick="App.openProfileModal(true)" class="px-3.5 py-1.5 rounded-full bg-amber-300/20 ring-1 ring-amber-300/35 text-xs font-semibold text-amber-200 hover:bg-amber-300/30">
           Atur Formasi
          </button>`;
 
@@ -409,18 +416,63 @@ const App = {
     if (this.user) {
       area.innerHTML = `
         ${profileBtn}
-        <button onclick="App.logout()" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+        <button onclick="App.logout()" class="px-3.5 py-1.5 rounded-full bg-white/10 ring-1 ring-white/15 text-xs font-semibold text-stone-200 hover:bg-white/20">
           Keluar
         </button>
       `;
     } else {
       area.innerHTML = `
         ${profileBtn}
-        <button onclick="App.openAuthModal()" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm">
-          Masuk / Daftar
+        <button onclick="App.openAuthModal()" class="group pl-4 pr-1.5 py-1 rounded-full bg-amber-200 text-stone-950 text-xs font-bold hover:bg-amber-100 flex items-center gap-2 shadow-sm">
+          <span>Masuk</span>
+          <span class="w-6 h-6 rounded-full bg-stone-950/12 flex items-center justify-center text-[11px] group-hover:translate-x-0.5 group-hover:-translate-y-[1px] transition-transform">&nearr;</span>
         </button>
       `;
     }
+  },
+
+  toggleMobileMenu() {
+    const overlay = document.getElementById('mobile-nav-overlay');
+    const btn = document.getElementById('mobile-menu-toggle');
+    if (!overlay || !btn) return;
+    const isOpen = !overlay.classList.contains('hidden');
+    if (isOpen) {
+      this.closeMobileMenu();
+    } else {
+      overlay.classList.remove('hidden');
+      overlay.classList.add('flex');
+      document.body.classList.add('menu-open');
+      btn.setAttribute('aria-expanded', 'true');
+    }
+  },
+
+  closeMobileMenu() {
+    const overlay = document.getElementById('mobile-nav-overlay');
+    const btn = document.getElementById('mobile-menu-toggle');
+    if (overlay) {
+      overlay.classList.add('hidden');
+      overlay.classList.remove('flex');
+    }
+    document.body.classList.remove('menu-open');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  },
+
+  observeReveals() {
+    const els = document.querySelectorAll('.reveal-on-scroll');
+    if (!els.length) return;
+    if (!('IntersectionObserver' in window)) {
+      els.forEach(el => el.classList.add('is-visible'));
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.06 });
+    els.forEach(el => io.observe(el));
   },
 
   openAuthModal() {
@@ -511,22 +563,26 @@ const App = {
 
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       const active = btn.dataset.nav === view;
+      const isInfo = btn.dataset.nav === 'info';
       btn.className = active
-        ? 'nav-btn px-3.5 py-1.5 rounded-lg text-sm font-bold bg-white text-indigo-700 shadow-sm transition'
-        : 'nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 transition';
+        ? 'nav-btn px-4 py-1.5 rounded-full text-xs font-bold bg-amber-200 text-stone-950 shadow-sm flex items-center gap-1.5'
+        : isInfo
+          ? 'nav-btn px-4 py-1.5 rounded-full text-xs font-semibold text-amber-200 hover:text-white flex items-center gap-1.5'
+          : 'nav-btn px-4 py-1.5 rounded-full text-xs font-semibold text-stone-300 hover:text-white';
     });
 
     document.querySelectorAll('[data-nav-m]').forEach((btn) => {
       const active = btn.dataset.navM === view;
       btn.className = active
-        ? 'px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 font-bold'
-        : 'px-3 py-1.5 rounded-lg text-slate-600';
+        ? 'w-full text-left py-3 px-5 rounded-2xl text-2xl font-editorial italic bg-amber-200/15 text-amber-200 ring-1 ring-amber-200/25'
+        : 'w-full text-left py-3 px-5 rounded-2xl text-2xl font-editorial italic text-stone-200 hover:bg-white/10';
     });
 
     if (view === 'dashboard') this.renderDashboard();
     else if (view === 'learn' || view === 'drill') this.renderLearnSelector();
     else if (view === 'bank') this.renderBankSoal();
     else if (view === 'cat') this.renderCatLobby();
+    else if (view === 'info') this.renderInfoHub();
   },
 
   // ==========================================================================
@@ -638,86 +694,107 @@ const App = {
     const maxSkbScore = (this.profile?.jumlah_soal_skb || 100) * 5;
 
     root.innerHTML = `
-      <div class="fade-in space-y-6">
-        <!-- Hero Banner -->
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <div>
-            <h1 class="text-xl font-extrabold text-slate-900">Halo, ${this.escapeHtml(this.profile?.nama || 'Pejuang NIP')}!</h1>
-            <p class="text-sm text-slate-500 mt-0.5">${this.escapeHtml(pgCfg.label)}</p>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <button onclick="App.navigate('learn')" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-              Mode Belajar
-            </button>
-            <button onclick="App.navigate('bank')" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-              Bank Soal
-            </button>
-            <button onclick="App.navigate('cat')" class="px-4 py-2 rounded-xl bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 shadow-sm">
-              Simulasi CAT BKN
-            </button>
+      <div class="fade-in space-y-8">
+        <!-- Double-Bezel Architectural Hero Banner -->
+        <div class="bezel-shell">
+          <div class="rounded-[calc(2rem-0.42rem)] bg-stone-950/88 ring-1 ring-amber-200/15 p-7 sm:p-10 text-stone-100 relative overflow-hidden">
+            <div class="relative z-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-8">
+              <div class="max-w-2xl space-y-3">
+                <span class="inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[10px] uppercase tracking-[0.22em] font-semibold bg-amber-300/15 text-amber-200 ring-1 ring-amber-300/25">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  Ruang Kendali Persiapan CASN 2026/2027
+                </span>
+                <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-stone-50 leading-[1.08]">
+                  Selamat berlatih, <span class="font-editorial italic font-normal text-amber-200">${this.escapeHtml(this.profile?.nama || 'Pejuang NIP')}</span>.
+                </h1>
+                <p class="text-xs sm:text-sm text-stone-300 leading-relaxed font-mono">${this.escapeHtml(pgCfg.label)}</p>
+              </div>
+
+              <!-- Button-in-Button Island CTAs -->
+              <div class="flex flex-wrap items-center gap-3">
+                <button onclick="App.navigate('info')" class="group pl-5 pr-2 py-2 rounded-full bg-white/10 hover:bg-white/15 ring-1 ring-amber-200/25 text-xs font-semibold text-amber-200 flex items-center gap-3">
+                  <span>Formasi &amp; Jadwal 2026</span>
+                  <span class="w-7 h-7 rounded-full bg-amber-300/20 flex items-center justify-center text-amber-200 group-hover:translate-x-0.5 group-hover:-translate-y-[1px] transition-transform">&nearr;</span>
+                </button>
+                <button onclick="App.navigate('learn')" class="group pl-5 pr-2 py-2 rounded-full bg-white/10 hover:bg-white/15 ring-1 ring-white/15 text-xs font-semibold text-stone-100 flex items-center gap-3">
+                  <span>Study Plan</span>
+                  <span class="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center text-stone-200 group-hover:translate-x-0.5 group-hover:-translate-y-[1px] transition-transform">&rarr;</span>
+                </button>
+                <button onclick="App.navigate('cat')" class="group pl-6 pr-2 py-2 rounded-full bg-amber-200 hover:bg-amber-100 text-stone-950 text-xs font-extrabold flex items-center gap-3 shadow-lg">
+                  <span>Mulai Simulasi CAT</span>
+                  <span class="w-7 h-7 rounded-full bg-stone-950 text-amber-200 flex items-center justify-center group-hover:translate-x-0.5 group-hover:-translate-y-[1px] transition-transform">&nearr;</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Kartu Rule Knowledge Formasi Aktif -->
+        <!-- Kartu Rule Knowledge Formasi Aktif (Double-Bezel Warm Alabaster) -->
         ${this.profile ? `
-          <div class="bg-gradient-to-r from-indigo-50 via-white to-violet-50 border border-indigo-200 p-5 rounded-2xl flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div class="space-y-1.5">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">Skema Formasi Aktif</span>
-                <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-600 text-white">
-                  ${this.escapeHtml(this.profile.jabatan)}
-                </span>
-                <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white border border-indigo-200 text-slate-700">
-                  ${this.escapeHtml(this.profile.instansi)} (${this.escapeHtml(this.profile.tipe_instansi)})
-                </span>
-                <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                  Jalur ${this.escapeHtml(this.profile.jenis_formasi)}${this.profile.is_disabilitas_netra ? ' • Netra (130m)' : ''}
-                </span>
+          <div class="bezel-shell">
+            <div class="bezel-core p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-5">
+              <div class="space-y-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="rounded-full px-3 py-0.5 text-[10px] font-bold uppercase tracking-[0.18em] bg-indigo-900 text-amber-200">Skema Aktif</span>
+                  <span class="text-xs font-extrabold px-3 py-0.5 rounded-full bg-indigo-100 text-indigo-900">
+                    ${this.escapeHtml(this.profile.jabatan)}
+                  </span>
+                  <span class="text-xs font-semibold px-3 py-0.5 rounded-full bg-slate-100 text-slate-800">
+                    ${this.escapeHtml(this.profile.instansi)} (${this.escapeHtml(this.profile.tipe_instansi)})
+                  </span>
+                  <span class="text-xs font-semibold px-3 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                    Jalur ${this.escapeHtml(this.profile.jenis_formasi)}${this.profile.is_disabilitas_netra ? ' • Netra (130m)' : ''}
+                  </span>
+                </div>
+                <p class="text-xs text-slate-600 leading-relaxed">${this.escapeHtml(this.profile.catatan_skema)}</p>
               </div>
-              <p class="text-xs text-slate-600 leading-relaxed">${this.escapeHtml(this.profile.catatan_skema)}</p>
-            </div>
-            <div class="flex shrink-0 gap-2">
-              <button onclick="App.openProfileModal(false)" class="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                Ganti Formasi
-              </button>
-              <button onclick="App.startSkbDrill()" class="px-3.5 py-2 rounded-xl bg-slate-900 text-xs font-semibold text-white hover:bg-slate-800">
-                Latih Soal SKB ${this.escapeHtml(this.profile.jabatan)} &rarr;
-              </button>
+              <div class="flex flex-wrap shrink-0 gap-2.5">
+                <button onclick="App.openProfileModal(false)" class="px-4 py-2 rounded-full border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                  Ubah Target Formasi
+                </button>
+                <button onclick="App.startSkbDrill()" class="group pl-4 pr-1.5 py-1.5 rounded-full bg-indigo-700 text-xs font-bold text-white hover:bg-indigo-800 flex items-center gap-2">
+                  <span>Latih SKB ${this.escapeHtml(this.profile.jabatan)}</span>
+                  <span class="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center group-hover:translate-x-0.5 transition-transform">&rarr;</span>
+                </button>
+              </div>
             </div>
           </div>
         ` : ''}
 
-        <!-- 4 KPI Cards -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="bg-white p-5 rounded-2xl border border-slate-200">
-            <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Soal Dikerjakan</div>
-            <div class="text-3xl font-extrabold text-slate-900 mt-1.5">${stats.total_attempted}</div>
+        <!-- Asymmetrical Bento KPI Row -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-3 bg-white p-6 rounded-[1.6rem] border border-slate-200">
+            <div class="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">Butir Soal Tuntas</div>
+            <div class="text-4xl font-editorial italic text-slate-900 mt-2">${stats.total_attempted}</div>
           </div>
-          <div class="bg-white p-5 rounded-2xl border border-slate-200">
-            <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Benar / Optimal</div>
-            <div class="text-3xl font-extrabold text-emerald-600 mt-1.5">${stats.total_correct}</div>
+          <div class="lg:col-span-2 bg-white p-6 rounded-[1.6rem] border border-slate-200">
+            <div class="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">Tepat / Optimal</div>
+            <div class="text-4xl font-editorial italic text-emerald-700 mt-2">${stats.total_correct}</div>
           </div>
-          <div class="bg-white p-5 rounded-2xl border border-slate-200">
-            <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Akurasi Total</div>
-            <div class="text-3xl font-extrabold text-indigo-600 mt-1.5">${accuracy}%</div>
+          <div class="lg:col-span-3 bg-white p-6 rounded-[1.6rem] border border-slate-200">
+            <div class="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">Rasio Ketepatan</div>
+            <div class="text-4xl font-editorial italic text-indigo-700 mt-2">${accuracy}%</div>
           </div>
-          <div class="bg-white p-5 rounded-2xl border border-slate-200">
-            <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Rata-rata TKP (1–5)</div>
-            <div class="text-3xl font-extrabold text-violet-600 mt-1.5">${Number(stats.avg_tkp_score || 0).toFixed(2)}</div>
+          <div class="lg:col-span-4 bg-white p-6 rounded-[1.6rem] border border-slate-200 flex items-end justify-between">
+            <div>
+              <div class="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">Indeks TKP (Skala 1–5)</div>
+              <div class="text-4xl font-editorial italic text-amber-800 mt-2">${Number(stats.avg_tkp_score || 0).toFixed(2)}</div>
+            </div>
+            <span class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">Target &ge; 4.00</span>
           </div>
         </div>
 
-        <!-- Grafik Tren Skor + Weakness Detector -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div class="bg-white p-6 rounded-2xl border border-slate-200">
+        <!-- Asymmetrical Bento: Grafik Tren Skor (7 cols) + Weakness Detector (5 cols) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7 bg-white p-6 sm:p-7 rounded-[1.75rem] border border-slate-200">
             <div class="flex items-center justify-between mb-3">
               <h2 class="font-bold text-slate-900">Grafik Tren Skor Simulasi SKD</h2>
-              <span class="text-xs text-slate-400">Maks 550</span>
+              <span class="text-xs font-mono text-slate-500">Maks 550</span>
             </div>
             ${this.buildTrendChartSvg(stats.recent_sessions, pgCfg.minTotal)}
           </div>
 
-          <div class="bg-white p-6 rounded-2xl border border-slate-200">
+          <div class="lg:col-span-5 bg-white p-6 sm:p-7 rounded-[1.75rem] border border-slate-200">
             <h2 class="font-bold text-slate-900 mb-3">Weakness Detector (Topik Terlemah)</h2>
             ${stats.weak_topics.length === 0
               ? `<p class="text-sm text-slate-500">Belum ada riwayat pengerjaan. Kerjakan soal di Mode Belajar atau Simulasi CAT untuk mendeteksi kelemahanmu.</p>`
@@ -2484,6 +2561,323 @@ const App = {
       'success'
     );
     document.getElementById('import-modal')?.remove();
+  },
+
+  // ==========================================================================
+  // 6. PUSAT INFORMASI, FORMASI, SYARAT & REPOSITORI DOKUMEN CASN 2026/2027
+  // ==========================================================================
+  _infoTab: 'all',
+  _infoQuery: '',
+
+  setInfoTab(tab) {
+    this._infoTab = tab || 'all';
+    this.renderInfoHub();
+  },
+
+  filterInfoHub(val) {
+    this._infoQuery = (val || '').trim();
+    this.renderInfoHub(true);
+  },
+
+  openDrivePreviewModal(fileId, title) {
+    document.getElementById('drive-preview-modal')?.remove();
+    const safeId = String(fileId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safeId) return;
+
+    const previewUrl = `https://drive.google.com/file/d/${safeId}/preview`;
+    const openUrl = `https://drive.google.com/file/d/${safeId}/view`;
+
+    const modal = document.createElement('div');
+    modal.id = 'drive-preview-modal';
+    modal.className = 'fixed inset-0 z-50 bg-stone-950/80 backdrop-blur-xl flex items-center justify-center p-4';
+    modal.innerHTML = `
+      <div class="bezel-shell w-full max-w-5xl">
+        <div class="bezel-core overflow-hidden flex flex-col h-[86dvh]">
+          <div class="px-6 py-4 bg-stone-950 text-stone-100 flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+              <span class="text-[10px] uppercase tracking-[0.2em] text-amber-300 font-semibold block">Pratinjau Dokumen Resmi</span>
+              <h3 class="text-sm sm:text-base font-bold truncate">${this.escapeHtml(title)}</h3>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <a href="${this.escapeHtml(openUrl)}" target="_blank" rel="noopener noreferrer"
+                class="px-4 py-1.5 rounded-full bg-amber-200 text-stone-950 text-xs font-extrabold hover:bg-amber-100">
+                Buka / Unduh Asli &nearr;
+              </a>
+              <button type="button" aria-label="Tutup pratinjau" onclick="document.getElementById('drive-preview-modal')?.remove()"
+                class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-stone-200 flex items-center justify-center font-bold">
+                &times;
+              </button>
+            </div>
+          </div>
+          <iframe src="${this.escapeHtml(previewUrl)}" title="${this.escapeHtml(title)}" class="w-full flex-1 bg-stone-900" allow="autoplay"></iframe>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  },
+
+  renderInfoHub(preserveFocus = false) {
+    const root = document.getElementById('app-root');
+    const hub = window.CASN_INFO_HUB;
+    if (!root || !hub) return;
+
+    const q = (this._infoQuery || '').toLowerCase();
+    const tab = this._infoTab || 'all';
+    const match = (...fields) => !q || fields.some(f => String(f || '').toLowerCase().includes(q));
+
+    const formasiList = hub.formasiDocs.filter(d => match(d.instansi, d.kategori, d.badge));
+    const jadwalList = hub.jadwal2026.filter(j => match(j.tahap, j.tanggal, j.fase));
+    const berkasList = hub.syaratDanDokumen.filter(s => match(s.judul, s.jenis, s.ext));
+    const repoList = hub.koleksiRepositori.filter(r => match(r.nama, r.isi));
+
+    const tabs = [
+      { id: 'all', label: 'Semua Informasi' },
+      { id: 'formasi', label: `Formasi 2026 (${formasiList.length})` },
+      { id: 'jadwal', label: `Jadwal Resmi (${jadwalList.length})` },
+      { id: 'syarat', label: `Alur SSCASN & Berkas (${berkasList.length})` },
+      { id: 'perpustakaan', label: `9 Repositori E-Book (${repoList.length})` }
+    ];
+
+    root.innerHTML = `
+      <div class="fade-in space-y-10">
+        <!-- Editorial Split Hero Banner -->
+        <div class="bezel-shell">
+          <div class="rounded-[calc(2rem-0.42rem)] bg-stone-950/90 ring-1 ring-amber-200/15 p-7 sm:p-11 text-stone-100">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
+              <div class="lg:col-span-7 space-y-4">
+                <span class="inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[10px] uppercase tracking-[0.22em] font-semibold bg-amber-300/15 text-amber-200 ring-1 ring-amber-300/25">
+                  Arsip Terkurasi CASN 2026/2027 &bull; Non-Soal
+                </span>
+                <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.06]">
+                  Pusat Formasi, <span class="font-editorial italic font-normal text-amber-200">Regulasi</span>, &amp; Dokumen Pemberkasan.
+                </h1>
+                <p class="text-xs sm:text-sm text-stone-300 leading-relaxed max-w-2xl">
+                  Seluruh informasi di luar butir soal latihan—mulai dari rincian formasi instansi pusat TA 2026, jadwal resmi 27 tahapan BKN, panduan pembuatan akun SSCASN (Liveness &amp; MFA), surat lamaran/pernyataan, hingga kisi-kisi resmi SKD/SKB—dikelompokkan rapi di satu ruang baca.
+                </p>
+              </div>
+
+              <div class="lg:col-span-5 grid grid-cols-2 gap-3 text-xs">
+                <div class="p-4 rounded-2xl bg-white/[0.06] ring-1 ring-white/10">
+                  <div class="text-[10px] uppercase tracking-[0.18em] text-amber-300 font-mono">Dasar Jadwal</div>
+                  <div class="font-bold text-stone-100 mt-1 font-mono text-[11px]">${this.escapeHtml(hub.meta.nomorSuratBkn)}</div>
+                  <div class="text-[11px] text-stone-400 mt-0.5">${this.escapeHtml(hub.meta.tanggalSuratBkn)}</div>
+                </div>
+                <div class="p-4 rounded-2xl bg-white/[0.06] ring-1 ring-white/10">
+                  <div class="text-[10px] uppercase tracking-[0.18em] text-emerald-300 font-mono">Penetapan Formasi</div>
+                  <div class="font-bold text-stone-100 mt-1 text-[11px]">${this.escapeHtml(hub.meta.kepmenFormasi)}</div>
+                  <div class="text-[11px] text-stone-400 mt-0.5">24 Instansi Prioritas PHTC</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Filter Pills & Instant Search -->
+            <div class="mt-8 pt-6 border-t border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div class="flex flex-wrap gap-1.5">
+                ${tabs.map(t => `
+                  <button type="button" onclick="App.setInfoTab('${t.id}')"
+                    class="px-4 py-1.5 rounded-full text-xs font-semibold ${tab === t.id ? 'bg-amber-200 text-stone-950 font-bold' : 'bg-white/10 text-stone-300 hover:bg-white/15 hover:text-white'}">
+                    ${this.escapeHtml(t.label)}
+                  </button>
+                `).join('')}
+              </div>
+              <div class="w-full md:w-72">
+                <input id="info-search-input" type="search" value="${this.escapeHtml(this._infoQuery)}"
+                  oninput="App.filterInfoHub(this.value)"
+                  placeholder="Cari instansi, surat, jadwal, kisi-kisi..."
+                  class="w-full px-4 py-2 rounded-full bg-white/10 ring-1 ring-white/15 text-xs text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-amber-300" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1. RINCIAN FORMASI INSTANSI PUSAT 2026 -->
+        ${(tab === 'all' || tab === 'formasi') ? `
+          <section class="space-y-4 reveal-on-scroll is-visible">
+            <div class="bezel-shell">
+              <div class="bezel-core p-6 sm:p-8 space-y-6">
+                <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div>
+                    <span class="text-[10px] uppercase tracking-[0.2em] font-bold text-indigo-700">Kelompok 01 &bull; Alokasi Kebutuhan ASN</span>
+                    <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">Dokumen Formasi Resmi Instansi TA 2026</h2>
+                  </div>
+                  <span class="text-xs font-mono text-slate-500">Prinsip Zero Growth kecuali Pendidikan, Kesehatan &amp; PHTC</span>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  ${formasiList.map(f => `
+                    <div class="p-5 rounded-2xl bg-slate-50/90 border border-slate-200/80 flex flex-col justify-between gap-4 hover:-translate-y-0.5 transition-transform">
+                      <div class="space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-100 text-indigo-900">${this.escapeHtml(f.badge)}</span>
+                          <span class="text-[10px] font-mono text-slate-400">PDF RESMI</span>
+                        </div>
+                        <h3 class="font-extrabold text-sm text-slate-900 leading-snug">${this.escapeHtml(f.instansi)}</h3>
+                        <p class="text-xs text-slate-600">${this.escapeHtml(f.kategori)}</p>
+                      </div>
+                      <div class="flex items-center gap-2 pt-1">
+                        <button type="button" data-fid="${this.escapeHtml(f.fileId)}" data-ftitle="${this.escapeHtml(f.instansi)}"
+                          onclick="App.openDrivePreviewModal(this.dataset.fid, this.dataset.ftitle)"
+                          class="flex-1 py-2 px-3 rounded-full bg-indigo-700 text-white text-xs font-bold hover:bg-indigo-800">
+                          Baca Dokumen
+                        </button>
+                        <a href="https://drive.google.com/file/d/${this.escapeHtml(f.fileId)}/view" target="_blank" rel="noopener noreferrer"
+                          class="py-2 px-3 rounded-full border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                          GDrive &nearr;
+                        </a>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+
+                <!-- Daftar 24 Instansi Prioritas Lampiran Surat BKN -->
+                <div class="p-5 rounded-2xl bg-stone-900 text-stone-100 space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-amber-200">24 Instansi Pusat Lampiran Surat Dinas BKN (${this.escapeHtml(hub.meta.nomorSuratBkn)})</span>
+                    <span class="text-[11px] font-mono text-stone-400">24 November 2026</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${hub.instansiPrioritas2026.map(ins => `
+                      <span class="px-3 py-1 rounded-full bg-white/10 text-[11px] text-stone-200">${this.escapeHtml(ins)}</span>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        ` : ''}
+
+        <!-- 2. JADWAL RESMI SELEKSI CPNS 2026-2027 -->
+        ${(tab === 'all' || tab === 'jadwal') ? `
+          <section class="space-y-4 reveal-on-scroll is-visible">
+            <div class="bezel-shell">
+              <div class="bezel-core p-6 sm:p-8 space-y-5">
+                <div class="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <span class="text-[10px] uppercase tracking-[0.2em] font-bold text-amber-800">Kelompok 02 &bull; Linimasa Resmi BKN</span>
+                    <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">Jadwal Pengadaan CPNS TA 2026 &ndash; 2027</h2>
+                  </div>
+                  <button type="button" onclick="App.openDrivePreviewModal('1gyBHR21OIoG2hZ6zVeAl-0CCdxk1TEEG', 'Jadwal Resmi Seleksi CPNS TA 2026 (Surat BKN)')"
+                    class="px-4 py-2 rounded-full bg-amber-100 text-amber-950 text-xs font-bold hover:bg-amber-200">
+                    Lihat Surat Asli BKN &nearr;
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  ${jadwalList.map(j => `
+                    <div class="p-4 rounded-2xl border ${j.highlight ? 'bg-emerald-50/80 border-emerald-300' : j.major ? 'bg-amber-50/80 border-amber-300' : 'bg-slate-50/80 border-slate-200'} flex items-start justify-between gap-3">
+                      <div class="flex items-start gap-3">
+                        <span class="w-7 h-7 rounded-full ${j.highlight ? 'bg-emerald-700 text-white' : 'bg-slate-200 text-slate-800'} font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                          ${String(j.no).padStart(2, '0')}
+                        </span>
+                        <div>
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="text-xs font-extrabold text-slate-900">${this.escapeHtml(j.tahap)}</span>
+                            ${j.highlight ? `<span class="px-2 py-0.5 rounded-full bg-emerald-700 text-white text-[9px] font-bold uppercase tracking-wider">Aktif Des 2026</span>` : ''}
+                          </div>
+                          <div class="text-xs font-mono text-slate-600 mt-1">${this.escapeHtml(j.tanggal)}</div>
+                        </div>
+                      </div>
+                      <span class="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 shrink-0">${this.escapeHtml(j.fase)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </section>
+        ` : ''}
+
+        <!-- 3. ALUR PENDAFTARAN SSCASN, SYARAT, SURAT LAMARAN & KISI-KISI -->
+        ${(tab === 'all' || tab === 'syarat') ? `
+          <section class="space-y-4 reveal-on-scroll is-visible">
+            <div class="bezel-shell">
+              <div class="bezel-core p-6 sm:p-8 space-y-6">
+                <div>
+                  <span class="text-[10px] uppercase tracking-[0.2em] font-bold text-indigo-700">Kelompok 03 &bull; Administrasi, Syarat &amp; Kisi-Kisi</span>
+                  <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">Alur Akun SSCASN v1.1 (MFA &amp; Liveness) + Template Berkas</h2>
+                </div>
+
+                <!-- 5 Langkah SSCASN -->
+                <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+                  ${hub.alurSscasn.map(s => `
+                    <div class="p-4 rounded-2xl bg-stone-900 text-stone-100 space-y-2">
+                      <span class="font-editorial italic text-3xl text-amber-300 leading-none">${this.escapeHtml(s.step)}</span>
+                      <h3 class="text-xs font-extrabold text-white leading-snug">${this.escapeHtml(s.title)}</h3>
+                      <p class="text-[11px] text-stone-300 leading-relaxed">${this.escapeHtml(s.desc)}</p>
+                    </div>
+                  `).join('')}
+                </div>
+
+                <!-- Daftar Berkas, Surat Lamaran, Pernyataan & Kisi-kisi -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  ${berkasList.map(b => `
+                    <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                      <div class="min-w-0 space-y-1">
+                        <div class="flex items-center gap-2">
+                          <span class="px-2 py-0.5 rounded bg-indigo-900 text-amber-200 font-mono text-[10px] font-bold">${this.escapeHtml(b.ext)}</span>
+                          <span class="text-[11px] font-semibold text-slate-500">${this.escapeHtml(b.jenis)}</span>
+                        </div>
+                        <h4 class="text-xs sm:text-sm font-bold text-slate-900 leading-snug">${this.escapeHtml(b.judul)}</h4>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" data-fid="${this.escapeHtml(b.fileId)}" data-ftitle="${this.escapeHtml(b.judul)}"
+                          onclick="App.openDrivePreviewModal(this.dataset.fid, this.dataset.ftitle)"
+                          class="px-3.5 py-1.5 rounded-full bg-indigo-700 text-white text-xs font-bold hover:bg-indigo-800">
+                          Pratinjau
+                        </button>
+                        <a href="https://drive.google.com/uc?export=download&id=${this.escapeHtml(b.fileId)}" target="_blank" rel="noopener noreferrer"
+                          class="px-3 py-1.5 rounded-full border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                          Unduh
+                        </a>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </section>
+        ` : ''}
+
+        <!-- 4. PERPUSTAKAAN 9 REPOSITORI GOOGLE DRIVE LENGKAP -->
+        ${(tab === 'all' || tab === 'perpustakaan') ? `
+          <section class="space-y-4 reveal-on-scroll is-visible">
+            <div class="bezel-shell">
+              <div class="bezel-core p-6 sm:p-8 space-y-5">
+                <div class="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <span class="text-[10px] uppercase tracking-[0.2em] font-bold text-amber-800">Kelompok 04 &bull; Arsip Referensi Lengkap</span>
+                    <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">9 Repositori E-Book, Modul &amp; FR Terintegrasi</h2>
+                  </div>
+                  <span class="text-xs text-slate-500">Terhubung otomatis ke mesin panen soal harian AmbisinASN</span>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  ${repoList.map(r => `
+                    <a href="https://drive.google.com/drive/folders/${this.escapeHtml(r.folderId)}" target="_blank" rel="noopener noreferrer"
+                      class="group p-5 rounded-2xl bg-slate-50 border border-slate-200 hover:bg-amber-50/50 hover:border-amber-300 flex flex-col justify-between gap-3">
+                      <div class="space-y-1.5">
+                        <h3 class="text-xs sm:text-sm font-extrabold text-slate-900 group-hover:text-indigo-800">${this.escapeHtml(r.nama)}</h3>
+                        <p class="text-xs text-slate-600 leading-relaxed">${this.escapeHtml(r.isi)}</p>
+                      </div>
+                      <span class="text-[11px] font-bold text-indigo-700 inline-flex items-center gap-1">
+                        Buka Folder Google Drive <span class="group-hover:translate-x-1 transition-transform">&nearr;</span>
+                      </span>
+                    </a>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </section>
+        ` : ''}
+      </div>
+    `;
+
+    if (preserveFocus) {
+      const inp = document.getElementById('info-search-input');
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
+    }
   },
 
   recordLocalQuestionAttempt(q, res) {
