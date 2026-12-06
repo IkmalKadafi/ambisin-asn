@@ -1097,3 +1097,154 @@ $$;
 GRANT EXECUTE ON FUNCTION public.check_question_redundancy(TEXT[]) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_user_questions_to_staging(JSONB) TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.submit_user_questions_to_staging(JSONB) FROM anon;
+
+
+-- ============================================================================
+-- 7. ADMIN CURATION PANEL & CLOUD OCR TEMP STORAGE
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.app_admins (
+    email TEXT PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.app_admins ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.app_admins FROM anon, authenticated;
+
+INSERT INTO public.app_admins (email)
+VALUES ('heirnedem@gmail.com')
+ON CONFLICT (email) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION public.is_app_admin()
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_email TEXT;
+BEGIN
+    v_email := LOWER(COALESCE(auth.jwt() ->> 'email', ''));
+    IF v_email = '' THEN
+        RETURN FALSE;
+    END IF;
+    RETURN EXISTS (SELECT 1 FROM public.app_admins WHERE LOWER(email) = v_email);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_check_status()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    RETURN jsonb_build_object(
+        'is_admin', public.is_app_admin(),
+        'email', COALESCE(auth.jwt() ->> 'email', '')
+    );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_list_staging(
+    p_status TEXT DEFAULT 'PENDING',
+    p_limit INT DEFAULT 50,
+    p_offset INT DEFAULT 0
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_counts JSONB;
+    v_items JSONB;
+BEGIN
+    IF NOT public.is_app_admin() THEN
+        RAISE EXCEPTION 'Akses ditolak: hanya akun admin yang dapat mengakses panel kurasi.';
+    END IF;
+
+    SELECT COALESCE(jsonb_object_agg(status, cnt), '{}'::jsonb)
+    INTO v_counts
+    FROM (
+        SELECT status, COUNT(*)::int AS cnt
+        FROM public.question_staging
+        GROUP BY status
+    ) t;
+
+    SELECT COALESCE(jsonb_agg(row_to_json(x)), '[]'::jsonb)
+    INTO v_items
+    FROM (
+        SELECT
+            id, status, tahap, kategori, sub_kategori, kesulitan, tahun_edisi,
+            target_instansi, pertanyaan, opsi_json, kunci_atau_bobot_json,
+            pembahasan, quality_score, similar_to_id, source_url, created_at
+        FROM public.question_staging
+        WHERE (p_status IS NULL OR p_status = 'ALL' OR status = p_status)
+        ORDER BY created_at DESC
+        LIMIT LEAST(GREATEST(p_limit, 1), 200)
+        OFFSET GREATEST(p_offset, 0)
+    ) x;
+
+    RETURN jsonb_build_object(
+        'counts', v_counts,
+        'items', v_items
+    );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_review_staging(
+    p_ids UUID[],
+    p_action TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_affected INT := 0;
+    v_pub JSONB := NULL;
+BEGIN
+    IF NOT public.is_app_admin() THEN
+        RAISE EXCEPTION 'Akses ditolak: hanya akun admin yang dapat melakukan kurasi.';
+    END IF;
+
+    IF p_action = 'APPROVE_AND_PUBLISH' THEN
+        UPDATE public.question_staging
+        SET status = 'APPROVED'
+        WHERE id = ANY(p_ids) AND status <> 'SYNCED';
+        GET DIAGNOSTICS v_affected = ROW_COUNT;
+        v_pub := public.publish_approved_staging();
+    ELSIF p_action = 'APPROVE_ALL_PENDING_AND_PUBLISH' THEN
+        UPDATE public.question_staging
+        SET status = 'APPROVED'
+        WHERE status = 'PENDING';
+        GET DIAGNOSTICS v_affected = ROW_COUNT;
+        v_pub := public.publish_approved_staging();
+    ELSIF p_action = 'REJECT' THEN
+        UPDATE public.question_staging
+        SET status = 'REJECTED'
+        WHERE id = ANY(p_ids) AND status <> 'SYNCED';
+        GET DIAGNOSTICS v_affected = ROW_COUNT;
+    ELSIF p_action = 'DELETE' THEN
+        DELETE FROM public.question_staging
+        WHERE id = ANY(p_ids) AND status <> 'SYNCED';
+        GET DIAGNOSTICS v_affected = ROW_COUNT;
+    ELSE
+        RAISE EXCEPTION 'Aksi kurasi tidak dikenal: %', p_action;
+    END IF;
+
+    RETURN jsonb_build_object(
+        'action', p_action,
+        'affected', v_affected,
+        'publish_result', v_pub
+    );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.admin_check_status() TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.admin_check_status() FROM anon;
+GRANT EXECUTE ON FUNCTION public.admin_list_staging(TEXT, INT, INT) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.admin_list_staging(TEXT, INT, INT) FROM anon;
+GRANT EXECUTE ON FUNCTION public.admin_review_staging(UUID[], TEXT) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.admin_review_staging(UUID[], TEXT) FROM anon;

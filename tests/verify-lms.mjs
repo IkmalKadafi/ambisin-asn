@@ -166,6 +166,10 @@ const schemaSql2 = fs.readFileSync(path.join(rootDir, 'supabase', 'schema.sql'),
 assert.ok(schemaSql2.includes('check_question_redundancy'), 'schema.sql wajib punya RPC check_question_redundancy');
 assert.ok(schemaSql2.includes('submit_user_questions_to_staging'), 'schema.sql wajib punya RPC submit_user_questions_to_staging');
 assert.ok(schemaSql2.includes('REVOKE EXECUTE ON FUNCTION public.submit_user_questions_to_staging(JSONB) FROM anon'), 'submit_user_questions_to_staging wajib direvoke dari anon');
+assert.ok(schemaSql2.includes('admin_check_status') && schemaSql2.includes('admin_list_staging') && schemaSql2.includes('admin_review_staging'), 'schema.sql wajib punya RPC panel kurasi admin');
+
+const edgeFnPath = path.join(rootDir, 'supabase', 'functions', 'cloud-ocr-import', 'index.ts');
+assert.ok(fs.existsSync(edgeFnPath) && fs.statSync(edgeFnPath).size > 1000, 'Edge Function cloud-ocr-import/index.ts wajib ada');
 
 // Verifikasi Pusat Info CASN 2026 & Visual Design System
 const infoHubSrc = fs.readFileSync(path.join(rootDir, 'frontend', 'info-hub.js'), 'utf8');
@@ -184,10 +188,12 @@ const indexHtml = fs.readFileSync(path.join(rootDir, 'frontend', 'index.html'), 
 assert.ok(!indexHtml.includes('family=Inter'), 'Font mainstream Inter dilarang digunakan di index.html');
 assert.ok(indexHtml.includes('Plus+Jakarta+Sans') && indexHtml.includes('Instrument+Serif'), 'Wajib memakai Plus Jakarta Sans & Instrument Serif');
 assert.ok(indexHtml.includes('bg-atmosphere.jpg') && indexHtml.includes('bezel-shell') && indexHtml.includes('data-nav="info"'), 'Wajib memuat custom background, bezel-shell, dan tab Pusat Info');
+assert.ok(indexHtml.includes('nav-admin-btn') && indexHtml.includes('nav-admin-mobile-btn'), 'index.html wajib memuat tombol navigasi Panel Kurasi Admin (hidden by default)');
 
 const appJsSrc = fs.readFileSync(path.join(rootDir, 'frontend', 'app.js'), 'utf8');
-for (const sym of ['openImportModal', 'ensurePdfJsLoaded', 'ensureTesseractLoaded', 'preprocessCanvasForOcr', 'runOcrOnPdfPages', 'runOcrOnImageFile', 'cancelImportOcr', 'processLoadedPdfRange', 'processNextPdfBatch', 'processAllLoadedPdfPages', 'parseRawQuestionsInput', 'runRedundancyCheck', 'submitCheckedImportQuestions', 'renderInfoHub', 'openDrivePreviewModal', 'loadBankInventoryStats', 'quickFilterBank']) {
+for (const sym of ['openImportModal', 'cancelCloudOcr', 'processCloudOcrRange', 'processNextCloudBatch', 'mapCloudItemsToImportFormat', 'cloud-ocr-import', 'ocr-temp-uploads', 'checkAdminStatus', 'renderAdminCuration', 'loadAdminStaging', 'adminRunAction', 'parseRawQuestionsInput', 'runRedundancyCheck', 'submitCheckedImportQuestions', 'renderInfoHub', 'openDrivePreviewModal', 'loadBankInventoryStats', 'quickFilterBank']) {
   assert.ok(appJsSrc.includes(sym), `frontend/app.js wajib memuat ${sym}`);
 }
+assert.ok(!appJsSrc.includes('ensureTesseractLoaded') && !appJsSrc.includes('ensurePdfJsLoaded'), 'frontend/app.js tidak boleh lagi memuat mesin PDF/OCR lokal di perangkat user');
 
 console.log(`✅ Semua pengujian lulus! (${questions.length} demo soal, ${enabledSources.length} sumber crawler aktif [9 GDrive + web, cap ${totalHarvestCap}/run], ${hub.formasiDocs.length} dokumen Formasi 2026, Custom Sanctuary UI aktif).`);

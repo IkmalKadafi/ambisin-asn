@@ -13,9 +13,18 @@ const App = {
   supabase: null,
   user: null,
   profile: null,
+  isAdmin: false,
   isDemo: true,
   currentView: 'dashboard',
   _keyHandlerBound: false,
+  adminState: {
+    status: 'PENDING',
+    offset: 0,
+    limit: 30,
+    selectedIds: new Set(),
+    items: [],
+    counts: {}
+  },
 
   exam: {
     active: false,
@@ -44,11 +53,23 @@ const App = {
 
       const { data: { session } } = await this.supabase.auth.getSession();
       this.user = session?.user || null;
-      if (this.user) await this.syncCloudProfile();
+      if (this.user) {
+        await this.syncCloudProfile();
+        await this.checkAdminStatus();
+      } else {
+        this.updateAdminNavVisibility(false);
+      }
 
       this.supabase.auth.onAuthStateChange(async (_event, session) => {
         this.user = session?.user || null;
-        if (this.user) await this.syncCloudProfile();
+        if (this.user) {
+          await this.syncCloudProfile();
+          await this.checkAdminStatus();
+        } else {
+          this.isAdmin = false;
+          this.updateAdminNavVisibility(false);
+          if (this.currentView === 'admin') this.navigate('dashboard');
+        }
         this.renderAuth();
         if (this.currentView === 'dashboard') this.renderDashboard();
       });
@@ -61,6 +82,34 @@ const App = {
 
     if (!this.profile) {
       this.openProfileModal(true);
+    }
+  },
+
+  async checkAdminStatus() {
+    if (!this.supabase || !this.user) {
+      this.isAdmin = false;
+      this.updateAdminNavVisibility(false);
+      return false;
+    }
+    try {
+      const { data, error } = await this.supabase.rpc('admin_check_status');
+      this.isAdmin = !error && Boolean(data?.is_admin);
+    } catch (_) {
+      this.isAdmin = false;
+    }
+    this.updateAdminNavVisibility(this.isAdmin);
+    return this.isAdmin;
+  },
+
+  updateAdminNavVisibility(visible) {
+    const deskBtn = document.getElementById('nav-admin-btn');
+    const mobBtn = document.getElementById('nav-admin-mobile-btn');
+    if (deskBtn) {
+      deskBtn.classList.toggle('hidden', !visible);
+      deskBtn.classList.toggle('flex', Boolean(visible));
+    }
+    if (mobBtn) {
+      mobBtn.classList.toggle('hidden', !visible);
     }
   },
 
@@ -564,18 +613,24 @@ const App = {
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       const active = btn.dataset.nav === view;
       const isInfo = btn.dataset.nav === 'info';
+      const isAdminBtn = btn.dataset.nav === 'admin';
+      const hiddenCls = isAdminBtn && !this.isAdmin ? ' hidden' : (isAdminBtn || isInfo ? ' flex' : '');
       btn.className = active
-        ? 'nav-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-bold bg-amber-200 text-stone-950 shadow-sm flex items-center gap-1.5'
-        : isInfo
-          ? 'nav-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold text-amber-200 hover:text-white flex items-center gap-1.5'
-          : 'nav-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold text-stone-300 hover:text-white';
+        ? `nav-btn${hiddenCls} whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-bold bg-amber-200 text-stone-950 shadow-sm items-center gap-1.5`
+        : isAdminBtn
+          ? `nav-btn${hiddenCls} whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold text-emerald-300 hover:text-white items-center gap-1.5`
+          : isInfo
+            ? `nav-btn${hiddenCls} whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold text-amber-200 hover:text-white items-center gap-1.5`
+            : 'nav-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold text-stone-300 hover:text-white';
     });
 
     document.querySelectorAll('[data-nav-m]').forEach((btn) => {
       const active = btn.dataset.navM === view;
+      const isAdminBtn = btn.dataset.navM === 'admin';
+      const hiddenCls = isAdminBtn && !this.isAdmin ? 'hidden ' : '';
       btn.className = active
-        ? 'w-full text-left py-3 px-5 rounded-2xl text-2xl font-editorial italic bg-amber-200/15 text-amber-200 ring-1 ring-amber-200/25'
-        : 'w-full text-left py-3 px-5 rounded-2xl text-2xl font-editorial italic text-stone-200 hover:bg-white/10';
+        ? `${hiddenCls}w-full text-left py-3 px-5 rounded-2xl text-2xl font-editorial italic bg-amber-200/15 text-amber-200 ring-1 ring-amber-200/25`
+        : `${hiddenCls}w-full text-left py-3 px-5 rounded-2xl text-2xl font-editorial italic ${isAdminBtn ? 'text-emerald-300' : 'text-stone-200'} hover:bg-white/10`;
     });
 
     if (view === 'dashboard') this.renderDashboard();
@@ -583,6 +638,7 @@ const App = {
     else if (view === 'bank') this.renderBankSoal();
     else if (view === 'cat') this.renderCatLobby();
     else if (view === 'info') this.renderInfoHub();
+    else if (view === 'admin') this.renderAdminCuration();
   },
 
   // ==========================================================================
@@ -2361,80 +2417,16 @@ const App = {
   },
 
   // ==========================================================================
-  // 5. IMPORT PDF / TEKS SOAL & CEK REDUNDANSI INSTAN (CLIENT-SIDE PDF.JS + RPC)
+  // 5. IMPORT PDF & GAMBAR SOAL 100% CLOUD OCR (SUPABASE STORAGE + EDGE FUNCTION)
+  //    Zero beban CPU/RAM lokal di perangkat user (HP maupun laptop)
   // ==========================================================================
-  async ensurePdfJsLoaded() {
-    if (window.pdfjsLib) return window.pdfjsLib;
-    await new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-      s.onload = resolve;
-      s.onerror = () => reject(new Error('Gagal memuat pustaka pembaca PDF (pdf.js).'));
-      document.head.appendChild(s);
-    });
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    return window.pdfjsLib;
-  },
-
-  async ensureTesseractLoaded() {
-    if (window.Tesseract) return window.Tesseract;
-    await new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-      s.onload = resolve;
-      s.onerror = () => reject(new Error('Gagal memuat mesin OCR (Tesseract.js). Periksa koneksi internet.'));
-      document.head.appendChild(s);
-    });
-    return window.Tesseract;
-  },
-
-  preprocessCanvasForOcr(canvas) {
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return canvas;
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const d = imgData.data;
-    // Grayscale + moderate contrast stretch untuk memperjelas hasil scan/foto redup
-    const factor = 1.35;
-    for (let i = 0; i < d.length; i += 4) {
-      const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const enhanced = Math.max(0, Math.min(255, (gray - 128) * factor + 132));
-      d[i] = d[i + 1] = d[i + 2] = enhanced;
-    }
-    ctx.putImageData(imgData, 0, 0);
-    return canvas;
-  },
-
-  async renderPdfPageToCanvas(page, targetScale = 2.0) {
-    const baseVp = page.getViewport({ scale: 1.0 });
-    const safeScale = Math.min(targetScale, 2000 / Math.max(baseVp.width, 1));
-    const vp = page.getViewport({ scale: safeScale });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(vp.width);
-    canvas.height = Math.round(vp.height);
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvasContext: ctx, viewport: vp }).promise;
-    return this.preprocessCanvasForOcr(canvas);
-  },
-
-  cancelImportOcr() {
-    this._ocrCancelled = true;
-    if (this._activeOcrScheduler) {
-      try { this._activeOcrScheduler.terminate(); } catch (_) { /* ignore */ }
-      this._activeOcrScheduler = null;
-    }
-    if (this._activeOcrWorker) {
-      try { this._activeOcrWorker.terminate(); } catch (_) { /* ignore */ }
-      this._activeOcrWorker = null;
-    }
+  cancelCloudOcr() {
+    this._cloudOcrCancelled = true;
+    this.setImportOcrProgress(false);
     const statusEl = document.getElementById('imp-file-status');
-    const progWrap = document.getElementById('imp-ocr-progress-wrap');
-    if (statusEl && statusEl.textContent.includes('OCR')) {
-      statusEl.textContent = 'Proses OCR dibatalkan oleh pengguna. Kamu bisa ubah rentang halaman lalu proses ulang.';
+    if (statusEl && statusEl.textContent.includes('Cloud')) {
+      statusEl.textContent = 'Permintaan Cloud OCR dibatalkan. Kamu bisa ubah rentang halaman lalu proses ulang.';
     }
-    if (progWrap) progWrap.classList.add('hidden');
   },
 
   setImportOcrProgress(visible, pct = 0, label = '') {
@@ -2447,145 +2439,20 @@ const App = {
       return;
     }
     wrap.classList.remove('hidden');
-    if (bar) bar.style.width = `${Math.max(4, Math.min(100, Math.round(pct)))}%`;
+    if (bar) bar.style.width = `${Math.max(8, Math.min(100, Math.round(pct)))}%`;
     if (lbl && label) lbl.textContent = label;
   },
 
-  async runOcrOnPdfPages(pdf, pageNums, statusEl) {
-    this._ocrCancelled = false;
-    const total = pageNums.length;
-    const concurrency = Math.min(total, Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)));
-    this.setImportOcrProgress(true, 5, `Menyiapkan ${concurrency} worker OCR paralel Bahasa Indonesia...`);
-    if (statusEl) statusEl.textContent = `Menyiapkan OCR paralel (${concurrency} worker) untuk ${total} halaman PDF scan...`;
-
-    const Tesseract = await this.ensureTesseractLoaded();
-    const scheduler = Tesseract.createScheduler();
-    this._activeOcrScheduler = scheduler;
-
-    let doneCount = 0;
-    const workers = [];
-    try {
-      for (let w = 0; w < concurrency; w++) {
-        if (this._ocrCancelled) break;
-        const worker = await Tesseract.createWorker('ind+eng', 1, {
-          logger: (m) => {
-            if (this._ocrCancelled) return;
-            if (doneCount === 0 && m.status && m.status !== 'recognizing text') {
-              this.setImportOcrProgress(true, 8, `Memuat model OCR Bahasa Indonesia (${m.status})...`);
-            }
-          }
-        });
-        workers.push(worker);
-        scheduler.addWorker(worker);
-      }
-
-      if (this._ocrCancelled) return {};
-
-      const results = {};
-      // Jalankan dalam gelombang kecil agar memori canvas tetap hemat walau buku 200+ halaman
-      const waveSize = concurrency * 2;
-      for (let start = 0; start < pageNums.length; start += waveSize) {
-        if (this._ocrCancelled) break;
-        const wave = pageNums.slice(start, start + waveSize);
-        await Promise.all(wave.map(async (pNum) => {
-          if (this._ocrCancelled) return;
-          const page = await pdf.getPage(pNum);
-          const canvas = await this.renderPdfPageToCanvas(page, 1.85);
-          if (this._ocrCancelled) {
-            canvas.width = 0;
-            canvas.height = 0;
-            return;
-          }
-          const { data } = await scheduler.addJob('recognize', canvas);
-          results[pNum] = (data?.text || '').trim();
-          canvas.width = 0;
-          canvas.height = 0;
-          doneCount++;
-          const pct = (doneCount / Math.max(total, 1)) * 100;
-          this.setImportOcrProgress(
-            true,
-            pct,
-            `OCR Selesai ${doneCount}/${total} halaman (Hal. ${pNum}) — ${Math.round(pct)}%`
-          );
-          if (statusEl) {
-            statusEl.textContent = `Memindai OCR paralel (${concurrency} worker): ${doneCount}/${total} halaman selesai...`;
-          }
-        }));
-      }
-      return results;
-    } finally {
-      if (this._activeOcrScheduler === scheduler) this._activeOcrScheduler = null;
-      try { await scheduler.terminate(); } catch (_) { /* ignore */ }
-      this.setImportOcrProgress(false);
-    }
-  },
-
-  async runOcrOnImageFile(file, statusEl) {
-    this._ocrCancelled = false;
-    this.setImportOcrProgress(true, 8, 'Memuat mesin OCR Bahasa Indonesia...');
-    if (statusEl) statusEl.textContent = `Memindai gambar ${file.name} dengan OCR lokal...`;
-
-    const Tesseract = await this.ensureTesseractLoaded();
-    const worker = await Tesseract.createWorker('ind+eng', 1, {
-      logger: (m) => {
-        if (this._ocrCancelled) return;
-        if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-          this.setImportOcrProgress(true, m.progress * 100, `Memindai teks gambar — ${Math.round(m.progress * 100)}%`);
-        }
-      }
-    });
-    this._activeOcrWorker = worker;
-
-    try {
-      const bitmapUrl = URL.createObjectURL(file);
-      const img = await new Promise((resolve, reject) => {
-        const el = new Image();
-        el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error('Gagal membaca file gambar.'));
-        el.src = bitmapUrl;
-      });
-      const canvas = document.createElement('canvas');
-      const maxDim = 2200;
-      const ratio = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
-      canvas.width = Math.round(img.width * ratio);
-      canvas.height = Math.round(img.height * ratio);
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(bitmapUrl);
-      this.preprocessCanvasForOcr(canvas);
-
-      if (this._ocrCancelled) return '';
-      const { data } = await worker.recognize(canvas);
-      canvas.width = 0;
-      canvas.height = 0;
-      return (data?.text || '').trim();
-    } finally {
-      if (this._activeOcrWorker === worker) this._activeOcrWorker = null;
-      try { await worker.terminate(); } catch (_) { /* ignore */ }
-      this.setImportOcrProgress(false);
-    }
-  },
-
   closeImportModal() {
-    this.cancelImportOcr();
-    if (this._loadedPdfDoc) {
-      try { this._loadedPdfDoc.destroy(); } catch (_) { /* ignore */ }
-      this._loadedPdfDoc = null;
-    }
-    this._loadedPdfMeta = null;
+    this.cancelCloudOcr();
+    this._cloudDoc = null;
     document.getElementById('import-modal')?.remove();
   },
 
   openImportModal() {
     this._importItems = [];
-    this.cancelImportOcr();
-    if (this._loadedPdfDoc) {
-      try { this._loadedPdfDoc.destroy(); } catch (_) { /* ignore */ }
-      this._loadedPdfDoc = null;
-    }
-    this._loadedPdfMeta = null;
+    this.cancelCloudOcr();
+    this._cloudDoc = null;
     const existing = document.getElementById('import-modal');
     if (existing) existing.remove();
 
@@ -2596,9 +2463,13 @@ const App = {
       <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-4">
         <div class="flex items-start justify-between gap-3">
           <div>
-            <h2 class="text-lg font-extrabold text-slate-900">Import Buku PDF (Teks &amp; Scan OCR) / Gambar Soal</h2>
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase tracking-wider mb-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              100% Cloud Processing &bull; 0% Beban HP
+            </div>
+            <h2 class="text-lg font-extrabold text-slate-900">Import Buku PDF (Teks &amp; Scan OCR) / Gambar Soal via Cloud</h2>
             <p class="text-xs text-slate-500 mt-0.5">
-              Tanpa batas halaman! Mendukung <strong>buku PDF 100–500+ halaman</strong> (teks maupun scan OCR paralel) atau <strong>foto/screenshot soal</strong> (100% lokal di browser, Rp 0 beban server). Sistem otomatis cek <strong>Baru vs Mirip vs Duplikat</strong> sebelum kirim ke <code>question_staging</code>.
+              Upload, pembacaan PDF, dan OCR dijalankan <strong>sepenuhnya di server Cloud</strong> (Supabase Edge Function + Gemini Vision). Aman di HP, mendukung <strong>buku PDF tebal 100–500+ halaman</strong> per batch 25 halaman tanpa upload ulang, dan otomatis cek <strong>Baru vs Mirip vs Duplikat</strong>.
             </p>
           </div>
           <button onclick="App.closeImportModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg px-2">&times;</button>
@@ -2627,70 +2498,62 @@ const App = {
         </div>
 
         <div class="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-2.5">
-          <div class="flex flex-wrap items-center gap-3">
-            <label class="px-3.5 py-2 rounded-xl bg-indigo-700 text-white text-xs font-bold cursor-pointer hover:bg-indigo-800 shadow-sm">
-              Pilih Buku PDF / Gambar / JSON
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <label class="px-4 py-2 rounded-xl bg-indigo-700 text-white text-xs font-bold cursor-pointer hover:bg-indigo-800 shadow-sm inline-flex items-center gap-2">
+              <span>Upload PDF / Foto Soal ke Cloud</span>
               <input id="imp-file" type="file" accept=".pdf,.json,.txt,image/png,image/jpeg,image/webp" onchange="App.handleImportFile(event)" class="hidden" />
             </label>
-            <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none">
-              <input id="imp-ocr-auto" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-              <span>OCR Otomatis untuk Halaman Scan (ID+EN)</span>
-            </label>
-            <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
-              <input id="imp-ocr-force" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-              <span>Paksa OCR semua hal</span>
-            </label>
+            <span class="text-[11px] font-semibold text-indigo-900">
+              File sementara di Supabase otomatis dihapus setelah dibaca Cloud AI
+            </span>
           </div>
 
-          <!-- Kontrol Rentang Halaman untuk Buku Tebal (100–500+ hal) -->
+          <!-- Kontrol Rentang Halaman Cloud untuk Buku Tebal (100–500+ hal) -->
           <div id="imp-pdf-range-bar" class="hidden p-3 rounded-xl bg-white border border-indigo-200 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span id="imp-pdf-meta-label" class="font-bold text-slate-800"></span>
               <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
                 <input id="imp-append-mode" type="checkbox" class="rounded border-slate-300 text-indigo-600" />
-                <span>Gabungkan ke teks di bawah (Append)</span>
+                <span>Gabungkan ke hasil sebelumnya (Append)</span>
               </label>
             </div>
             <div class="flex flex-wrap items-center gap-2 text-xs">
-              <span class="text-slate-600 font-semibold">Rentang Hal:</span>
-              <input id="imp-page-start" type="number" min="1" value="1" class="w-16 px-2 py-1 rounded-lg border border-slate-300 text-center font-mono text-xs" />
+              <span class="text-slate-600 font-semibold">Batch Hal (maks 30/batch):</span>
+              <input id="imp-page-start" type="number" min="1" max="2000" value="1" class="w-16 px-2 py-1 rounded-lg border border-slate-300 text-center font-mono text-xs" />
               <span class="text-slate-400">s/d</span>
-              <input id="imp-page-end" type="number" min="1" value="25" class="w-16 px-2 py-1 rounded-lg border border-slate-300 text-center font-mono text-xs" />
-              <button type="button" onclick="App.processLoadedPdfRange()" class="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs">
-                Proses Rentang Ini
+              <input id="imp-page-end" type="number" min="1" max="2000" value="25" class="w-16 px-2 py-1 rounded-lg border border-slate-300 text-center font-mono text-xs" />
+              <button type="button" onclick="App.processCloudOcrRange()" class="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs">
+                Proses Rentang Ini (Cloud)
               </button>
-              <button id="imp-next-batch-btn" type="button" onclick="App.processNextPdfBatch()" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs">
+              <button id="imp-next-batch-btn" type="button" onclick="App.processNextCloudBatch()" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs">
                 Lanjut +25 Hal &rarr;
-              </button>
-              <button type="button" onclick="App.processAllLoadedPdfPages()" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-xs">
-                Semua Halaman
               </button>
             </div>
             <p class="text-[11px] text-slate-500">
-              Tip buku tebal (&gt;100 hal): Untuk PDF scan, jalankan bertahap per 25 halaman agar cepat &amp; hemat RAM (file PDF tetap terbuka di memori, cukup klik <strong>Lanjut +25 Hal</strong> tanpa upload ulang). Untuk PDF teks biasa, klik <strong>Semua Halaman</strong> — selesai dalam beberapa detik.
+              Dokumen tetap tersimpan di Cloud AI selama 48 jam. Setelah mengirim batch ini ke staging, cukup klik <strong>Lanjut +25 Hal</strong> — <strong>tanpa perlu upload ulang PDF!</strong>
             </p>
           </div>
 
           <div id="imp-file-status" class="text-xs text-slate-600">
-            Mendukung <strong>.PDF tanpa batas halaman</strong> (maks 100 MB, diproses lokal di browser), <strong>.PNG/.JPG/.WEBP</strong>, <strong>.JSON</strong>, atau tempel teks langsung di bawah.
+            Mendukung <strong>.PDF hingga 50 MB</strong> (teks maupun scan foto — 100% Cloud OCR), <strong>.PNG/.JPG/.WEBP</strong>, <strong>.JSON</strong>, atau tempel teks langsung di bawah.
           </div>
 
           <div id="imp-ocr-progress-wrap" class="hidden space-y-1.5 pt-1">
             <div class="flex items-center justify-between gap-2 text-[11px] font-mono text-indigo-900">
-              <span id="imp-ocr-progress-label">Memproses OCR...</span>
-              <button type="button" onclick="App.cancelImportOcr()" class="px-2.5 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-sans font-bold">
-                Batal OCR
+              <span id="imp-ocr-progress-label">Memproses di Cloud...</span>
+              <button type="button" onclick="App.cancelCloudOcr()" class="px-2.5 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-sans font-bold">
+                Batal
               </button>
             </div>
             <div class="w-full h-2 bg-indigo-200/70 rounded-full overflow-hidden">
-              <div id="imp-ocr-progress-bar" class="h-full bg-indigo-700 rounded-full transition-all duration-200" style="width: 6%"></div>
+              <div id="imp-ocr-progress-bar" class="h-full bg-indigo-700 rounded-full transition-all duration-300 animate-pulse" style="width: 25%"></div>
             </div>
           </div>
         </div>
 
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">Teks Soal / Hasil OCR / JSON (Format: <code>1. Pertanyaan ... A. ... B. ... C. ... D. ... E. ... Kunci: B Pembahasan: ...</code>)</label>
-          <textarea id="imp-raw-text" rows="7" placeholder="1. Contoh pertanyaan TWK tentang Pancasila...&#10;A. Opsi pertama&#10;B. Opsi kedua&#10;C. Opsi ketiga&#10;D. Opsi keempat&#10;E. Opsi kelima&#10;Kunci: B&#10;Pembahasan: Penjelasan singkat dan akurat..." class="w-full p-3 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Hasil Ekstraksi Cloud (JSON / Teks Soal)</label>
+          <textarea id="imp-raw-text" rows="7" placeholder="Hasil ekstraksi Cloud OCR akan muncul otomatis di sini (atau tempel teks/JSON soal secara manual)..." class="w-full p-3 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2718,223 +2581,273 @@ const App = {
     sel.innerHTML = opts.map(o => `<option value="${this.escapeHtml(o)}">${this.escapeHtml(o)}</option>`).join('');
   },
 
+  mapCloudItemsToImportFormat(items = []) {
+    return items.map((it) => {
+      const kat = String(it.kategori || 'TWK').toUpperCase();
+      const opts = [
+        { id: 'a', text: String(it.opsi_a || '').trim() },
+        { id: 'b', text: String(it.opsi_b || '').trim() },
+        { id: 'c', text: String(it.opsi_c || '').trim() },
+        { id: 'd', text: String(it.opsi_d || '').trim() },
+        { id: 'e', text: String(it.opsi_e || '').trim() }
+      ];
+      let kunciObj;
+      if (kat === 'TKP' && it.bobot_tkp && typeof it.bobot_tkp === 'object') {
+        kunciObj = {
+          a: Number(it.bobot_tkp.A ?? it.bobot_tkp.a ?? 1),
+          b: Number(it.bobot_tkp.B ?? it.bobot_tkp.b ?? 2),
+          c: Number(it.bobot_tkp.C ?? it.bobot_tkp.c ?? 3),
+          d: Number(it.bobot_tkp.D ?? it.bobot_tkp.d ?? 4),
+          e: Number(it.bobot_tkp.E ?? it.bobot_tkp.e ?? 5)
+        };
+      } else {
+        kunciObj = { kunci: String(it.kunci_jawaban || 'a').toLowerCase().slice(0, 1) || 'a' };
+      }
+      return {
+        tahap: String(it.tahap || (kat === 'SKB' ? 'SKB' : 'SKD')).toUpperCase(),
+        kategori: kat,
+        sub_kategori: String(it.sub_kategori || 'Umum').trim() || 'Umum',
+        kesulitan: 'Sedang',
+        tahun_edisi: 2026,
+        target_instansi: '',
+        pertanyaan: String(it.pertanyaan || '').trim(),
+        opsi_json: opts,
+        kunci_atau_bobot_json: kunciObj,
+        pembahasan: String(it.pembahasan || 'Diekstrak otomatis via Cloud OCR.').trim()
+      };
+    });
+  },
+
   async handleImportFile(event) {
     const file = event.target?.files?.[0];
     if (!file) return;
     const statusEl = document.getElementById('imp-file-status');
     const textEl = document.getElementById('imp-raw-text');
-    const ocrAuto = document.getElementById('imp-ocr-auto')?.checked !== false;
-    const ocrForce = Boolean(document.getElementById('imp-ocr-force')?.checked);
     const rangeBar = document.getElementById('imp-pdf-range-bar');
     if (!statusEl || !textEl) return;
-
-    if (file.size > 100 * 1024 * 1024) {
-      statusEl.textContent = 'Ukuran file terlalu besar (maksimal 100 MB untuk pemrosesan browser).';
-      this.toast('File maksimal 100 MB.', 'warn');
-      return;
-    }
 
     const nameLower = file.name.toLowerCase();
     if (nameLower.endsWith('.json') || nameLower.endsWith('.txt')) {
       if (rangeBar) rangeBar.classList.add('hidden');
+      this._cloudDoc = null;
       textEl.value = await file.text();
       statusEl.textContent = `Berhasil memuat ${file.name} (${textEl.value.length.toLocaleString('id-ID')} karakter). Klik tombol Cek Redundansi.`;
       return;
     }
 
-    // Mode Foto / Screenshot Soal (PNG / JPG / WEBP) via OCR Lokal
-    if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(nameLower)) {
-      if (rangeBar) rangeBar.classList.add('hidden');
-      if (!ocrAuto && !ocrForce) {
-        statusEl.textContent = 'Aktifkan centang "OCR Otomatis" untuk membaca soal dari file gambar.';
-        this.toast('Centang OCR Otomatis untuk memindai gambar.', 'warn');
-        return;
-      }
-      try {
-        const ocrText = await this.runOcrOnImageFile(file, statusEl);
-        if (this._ocrCancelled) return;
-        if (!ocrText || ocrText.length < 20) {
-          statusEl.textContent = 'OCR tidak mendeteksi teks yang jelas pada gambar. Coba gunakan gambar beresolusi lebih tinggi.';
-          this.toast('Teks tidak terbaca jelas dari gambar.', 'warn');
-          return;
-        }
-        textEl.value = ocrText;
-        statusEl.textContent = `OCR gambar selesai (${ocrText.length.toLocaleString('id-ID')} karakter). Periksa cepat hasil teks di bawah lalu klik Cek Redundansi.`;
-        this.toast('OCR gambar berhasil! Silakan cek redundansi.', 'success');
-      } catch (err) {
-        statusEl.textContent = 'Gagal menjalankan OCR gambar: ' + err.message;
-        this.toast('Gagal OCR gambar.', 'warn');
-      }
+    const isPdf = nameLower.endsWith('.pdf') || file.type === 'application/pdf';
+    const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(nameLower);
+    if (!isPdf && !isImage) {
+      statusEl.textContent = 'Format file tidak didukung. Gunakan PDF, PNG, JPG, WEBP, JSON, atau TXT.';
+      this.toast('Format file tidak didukung.', 'warn');
       return;
     }
 
-    if (nameLower.endsWith('.pdf')) {
-      statusEl.textContent = `Membuka ${file.name} secara lokal di browser...`;
-      try {
-        const pdfjs = await this.ensurePdfJsLoaded();
-        const buf = await file.arrayBuffer();
-        if (this._loadedPdfDoc) {
-          try { this._loadedPdfDoc.destroy(); } catch (_) { /* ignore */ }
-        }
-        const pdf = await pdfjs.getDocument({ data: buf }).promise;
-        this._loadedPdfDoc = pdf;
+    if (file.size > 50 * 1024 * 1024) {
+      statusEl.textContent = 'Ukuran file melebihi batas 50 MB untuk Cloud OCR.';
+      this.toast('Ukuran file maksimal 50 MB.', 'warn');
+      return;
+    }
 
-        // Sampling cepat 3 halaman pertama untuk mendeteksi apakah buku berbasis teks atau hasil scan
-        let sampleChars = 0;
-        const sampleCount = Math.min(pdf.numPages, 3);
-        for (let p = 1; p <= sampleCount; p++) {
-          const page = await pdf.getPage(p);
-          const content = await page.getTextContent();
-          sampleChars += content.items.map(it => it.str).join('').replace(/\s+/g, '').length;
-        }
-        const isScanBook = ocrForce || sampleChars < 120;
-        this._loadedPdfMeta = { name: file.name, numPages: pdf.numPages, isScanBook };
+    if (this.isDemo || !this.supabase) {
+      statusEl.textContent = 'Cloud OCR membutuhkan koneksi Supabase Live.';
+      this.toast('Cloud OCR hanya aktif pada mode Live Cloud.', 'warn');
+      return;
+    }
 
-        // Tampilkan kontrol rentang halaman (mendukung 100–500+ halaman tanpa batas!)
-        const startEl = document.getElementById('imp-page-start');
-        const endEl = document.getElementById('imp-page-end');
-        const metaLbl = document.getElementById('imp-pdf-meta-label');
-        const defaultEnd = isScanBook ? Math.min(pdf.numPages, 25) : pdf.numPages;
+    if (!this.user) {
+      statusEl.textContent = 'Silakan login terlebih dahulu untuk menggunakan Cloud Upload & OCR.';
+      this.toast('Login dulu untuk memakai Cloud OCR.', 'warn');
+      this.openAuthModal();
+      return;
+    }
 
-        if (startEl) { startEl.max = pdf.numPages; startEl.value = 1; }
-        if (endEl) { endEl.max = pdf.numPages; endEl.value = defaultEnd; }
-        if (metaLbl) {
-          metaLbl.textContent = `${file.name} — ${pdf.numPages} halaman (${isScanBook ? 'Terdeteksi PDF Scan • OCR Paralel' : 'PDF Berbasis Teks'})`;
-        }
-        if (rangeBar) rangeBar.classList.remove('hidden');
-        this.updateNextBatchButton();
+    const mimeType = isPdf
+      ? 'application/pdf'
+      : (file.type || (nameLower.endsWith('.png') ? 'image/png' : nameLower.endsWith('.webp') ? 'image/webp' : 'image/jpeg'));
 
-        // Langsung proses rentang awal (Semua hal jika PDF teks, atau Hal 1–25 dulu jika buku scan)
-        await this.processLoadedPdfRange(1, defaultEnd);
-      } catch (err) {
-        statusEl.textContent = 'Gagal membaca PDF: ' + err.message;
-        this.toast('Gagal membaca PDF.', 'warn');
+    this._cloudOcrCancelled = false;
+    this._cloudDoc = null;
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+    const storagePath = `${this.user.id}/${Date.now()}-${safeName}`;
+
+    this.setImportOcrProgress(true, 22, `Mengunggah ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB) ke Cloud Temp Storage...`);
+    statusEl.textContent = `Mengunggah ${file.name} ke Cloud... (0% beban CPU perangkat kamu)`;
+
+    try {
+      const { error: upErr } = await this.supabase.storage
+        .from('ocr-temp-uploads')
+        .upload(storagePath, file, {
+          contentType: mimeType,
+          upsert: false
+        });
+
+      if (this._cloudOcrCancelled) return;
+      if (upErr) {
+        throw new Error(`Upload ke Cloud Storage gagal: ${upErr.message}`);
       }
+
+      const startEl = document.getElementById('imp-page-start');
+      const endEl = document.getElementById('imp-page-end');
+      if (startEl) startEl.value = 1;
+      if (endEl) endEl.value = isPdf ? 25 : 1;
+
+      await this.processCloudOcrRange(1, isPdf ? 25 : 1, {
+        storagePath,
+        mimeType,
+        fileName: file.name
+      });
+    } catch (err) {
+      this.setImportOcrProgress(false);
+      statusEl.textContent = 'Gagal Cloud Upload/OCR: ' + err.message;
+      this.toast('Gagal memproses di Cloud.', 'warn');
     }
   },
 
-  updateNextBatchButton() {
+  updateNextCloudBatchButton() {
     const btn = document.getElementById('imp-next-batch-btn');
     const endEl = document.getElementById('imp-page-end');
-    const meta = this._loadedPdfMeta;
-    if (!btn || !endEl || !meta) return;
+    const doc = this._cloudDoc;
+    if (!btn || !endEl || !doc) return;
     const curEnd = Number(endEl.value || 1);
-    if (curEnd >= meta.numPages) {
+    const estTotal = Number(doc.estimatedTotalPages || 0);
+    if (estTotal > 0 && curEnd >= estTotal) {
       btn.disabled = true;
       btn.classList.add('opacity-40', 'cursor-not-allowed');
       btn.textContent = 'Sudah Halaman Terakhir';
     } else {
       const nextStart = curEnd + 1;
-      const nextEnd = Math.min(meta.numPages, nextStart + 24);
+      const nextEnd = estTotal > 0 ? Math.min(estTotal, nextStart + 24) : nextStart + 24;
       btn.disabled = false;
       btn.classList.remove('opacity-40', 'cursor-not-allowed');
       btn.textContent = `Lanjut Hal. ${nextStart}–${nextEnd} →`;
     }
   },
 
-  async processNextPdfBatch() {
-    const meta = this._loadedPdfMeta;
+  async processNextCloudBatch() {
+    const doc = this._cloudDoc;
     const startEl = document.getElementById('imp-page-start');
     const endEl = document.getElementById('imp-page-end');
-    if (!meta || !startEl || !endEl) return;
-    const nextStart = Math.min(meta.numPages, Number(endEl.value || 0) + 1);
-    const nextEnd = Math.min(meta.numPages, nextStart + 24);
+    if (!doc || !startEl || !endEl) return;
+    const nextStart = Number(endEl.value || 0) + 1;
+    const estTotal = Number(doc.estimatedTotalPages || 0);
+    const nextEnd = estTotal > 0 ? Math.min(estTotal, nextStart + 24) : nextStart + 24;
     startEl.value = nextStart;
     endEl.value = nextEnd;
-    await this.processLoadedPdfRange(nextStart, nextEnd);
+    await this.processCloudOcrRange(nextStart, nextEnd);
   },
 
-  async processAllLoadedPdfPages() {
-    const meta = this._loadedPdfMeta;
-    const startEl = document.getElementById('imp-page-start');
-    const endEl = document.getElementById('imp-page-end');
-    if (!meta || !startEl || !endEl) return;
-    startEl.value = 1;
-    endEl.value = meta.numPages;
-    await this.processLoadedPdfRange(1, meta.numPages);
-  },
-
-  async processLoadedPdfRange(optStart = null, optEnd = null) {
-    const pdf = this._loadedPdfDoc;
-    const meta = this._loadedPdfMeta;
+  async processCloudOcrRange(optStart = null, optEnd = null, initialUpload = null) {
     const statusEl = document.getElementById('imp-file-status');
     const textEl = document.getElementById('imp-raw-text');
+    const rangeBar = document.getElementById('imp-pdf-range-bar');
+    const metaLbl = document.getElementById('imp-pdf-meta-label');
     const startEl = document.getElementById('imp-page-start');
     const endEl = document.getElementById('imp-page-end');
-    const ocrAuto = document.getElementById('imp-ocr-auto')?.checked !== false;
-    const ocrForce = Boolean(document.getElementById('imp-ocr-force')?.checked);
     const appendMode = Boolean(document.getElementById('imp-append-mode')?.checked);
-    if (!pdf || !meta || !statusEl || !textEl) return;
+    if (!statusEl || !textEl) return;
 
-    const pStart = Math.max(1, Math.min(meta.numPages, Number(optStart ?? startEl?.value ?? 1)));
-    const pEnd = Math.max(pStart, Math.min(meta.numPages, Number(optEnd ?? endEl?.value ?? meta.numPages)));
-    if (startEl) startEl.value = pStart;
-    if (endEl) endEl.value = pEnd;
-
-    const rangeCount = pEnd - pStart + 1;
-    statusEl.textContent = `Membaca lapisan teks Hal. ${pStart}–${pEnd} (${rangeCount} hal)...`;
-
-    const pageTexts = {};
-    const scanPages = [];
-
-    for (let p = pStart; p <= pEnd; p++) {
-      const page = await pdf.getPage(p);
-      const content = await page.getTextContent();
-      let lastY = null;
-      let pageStr = '';
-      for (const it of content.items) {
-        const y = Math.round(it.transform?.[5] || 0);
-        if (lastY !== null && Math.abs(y - lastY) > 4) pageStr += '\n';
-        else if (pageStr && !pageStr.endsWith(' ') && !pageStr.endsWith('\n')) pageStr += ' ';
-        pageStr += it.str;
-        lastY = y;
-      }
-      const cleanLen = pageStr.replace(/\s+/g, '').length;
-      if (ocrForce || cleanLen < 60) {
-        scanPages.push(p);
-      } else {
-        pageTexts[p] = pageStr.trim();
-      }
-    }
-
-    if (scanPages.length > 0) {
-      if (!ocrAuto && !ocrForce) {
-        if (Object.keys(pageTexts).length === 0) {
-          statusEl.textContent = `Hal. ${pStart}–${pEnd} berupa scan gambar. Centang "OCR Otomatis" lalu klik "Proses Rentang Ini".`;
-          this.toast('Halaman ini berupa scan gambar. Aktifkan OCR Otomatis.', 'warn');
-          return;
-        }
-      } else {
-        const ocrMap = await this.runOcrOnPdfPages(pdf, scanPages, statusEl);
-        if (this._ocrCancelled) return;
-        for (const [pNum, txt] of Object.entries(ocrMap)) {
-          if (txt) pageTexts[Number(pNum)] = txt;
-        }
-      }
-    }
-
-    const orderedPages = Object.keys(pageTexts).map(Number).sort((a, b) => a - b);
-    const extractedText = orderedPages.map(p => pageTexts[p]).join('\n\n').trim();
-
-    if (extractedText.length < 20) {
-      statusEl.textContent = `Tidak ada teks soal terbaca pada Hal. ${pStart}–${pEnd}. Coba geser ke rentang halaman berikutnya.`;
-      this.updateNextBatchButton();
+    const doc = this._cloudDoc;
+    if (!initialUpload && !doc?.fileUri) {
+      this.toast('Unggah file PDF atau gambar terlebih dahulu.', 'warn');
       return;
     }
 
-    textEl.value = (appendMode && textEl.value.trim())
-      ? `${textEl.value.trim()}\n\n${extractedText}`
-      : extractedText;
+    const mimeType = initialUpload?.mimeType || doc.mimeType;
+    const fileName = initialUpload?.fileName || doc.fileName;
+    const isPdf = mimeType === 'application/pdf';
+    const pStart = isPdf ? Math.max(1, Number(optStart ?? startEl?.value ?? 1)) : 1;
+    const pEnd = isPdf ? Math.max(pStart, Math.min(pStart + 29, Number(optEnd ?? endEl?.value ?? (pStart + 24)))) : 1;
+    if (startEl) startEl.value = pStart;
+    if (endEl) endEl.value = pEnd;
 
-    const ocrNote = scanPages.length > 0 && (ocrAuto || ocrForce)
-      ? ` (${scanPages.length} hal via OCR paralel)`
-      : '';
-    const remNote = pEnd < meta.numPages
-      ? ` • Sisa ${meta.numPages - pEnd} hal belum dipindai (klik "Lanjut Hal." setelah kirim batch ini).`
-      : ' • Seluruh halaman buku selesai!';
-    statusEl.textContent = `Berhasil ekstrak Hal. ${pStart}–${pEnd} dari ${meta.numPages} hal${ocrNote}: ${extractedText.length.toLocaleString('id-ID')} karakter${remNote}`;
-    this.updateNextBatchButton();
-    this.toast(`Ekstraksi Hal. ${pStart}–${pEnd} selesai! Klik Cek Redundansi.`, 'success');
+    this._cloudOcrCancelled = false;
+    const labelScope = isPdf ? `Hal. ${pStart}–${pEnd}` : 'Gambar';
+    this.setImportOcrProgress(true, 62, `Cloud AI sedang membaca & OCR ${labelScope} (${fileName})...`);
+    statusEl.textContent = `Server Cloud sedang membaca & melakukan OCR untuk ${labelScope}... Mohon tunggu beberapa detik.`;
+
+    try {
+      const { data, error } = await this.supabase.functions.invoke('cloud-ocr-import', {
+        body: {
+          storage_path: initialUpload?.storagePath || undefined,
+          file_uri: initialUpload ? undefined : doc.fileUri,
+          mime_type: mimeType,
+          file_name: fileName,
+          page_start: pStart,
+          page_end: pEnd,
+          tahap: document.getElementById('imp-tahap')?.value || 'SKD',
+          kategori: document.getElementById('imp-kategori')?.value || 'TWK',
+          sub_kategori: (document.getElementById('imp-subkat')?.value || 'Umum').trim() || 'Umum'
+        }
+      });
+
+      if (this._cloudOcrCancelled) return;
+      this.setImportOcrProgress(false);
+
+      if (error) {
+        let detail = error.message || 'Gagal memanggil Cloud OCR Edge Function.';
+        try {
+          if (error.context && typeof error.context.json === 'function') {
+            const errJson = await error.context.json();
+            if (errJson?.error) detail = errJson.error;
+          }
+        } catch (_) { /* ignore */ }
+        statusEl.innerHTML = `<span class="text-rose-700 font-semibold">${this.escapeHtml(detail)}</span>`;
+        this.toast('Cloud OCR gagal: ' + detail, 'warn');
+        return;
+      }
+
+      if (!data?.ok) {
+        const msg = data?.error || 'Cloud OCR tidak mengembalikan hasil.';
+        statusEl.innerHTML = `<span class="text-rose-700 font-semibold">${this.escapeHtml(msg)}</span>`;
+        this.toast(msg, 'warn');
+        return;
+      }
+
+      this._cloudDoc = {
+        fileUri: data.file_uri,
+        mimeType: data.mime_type || mimeType,
+        fileName,
+        estimatedTotalPages: Number(data.estimated_total_pages || 0)
+      };
+
+      if (isPdf && rangeBar) {
+        rangeBar.classList.remove('hidden');
+        if (metaLbl) {
+          const estStr = this._cloudDoc.estimatedTotalPages > 0
+            ? `~${this._cloudDoc.estimatedTotalPages} hal`
+            : 'PDF Cloud Aktif';
+          metaLbl.textContent = `${fileName} (${estStr} • Cloud AI Siap Lanjut Tanpa Upload Ulang)`;
+        }
+        this.updateNextCloudBatchButton();
+      } else if (rangeBar) {
+        rangeBar.classList.add('hidden');
+      }
+
+      const mapped = this.mapCloudItemsToImportFormat(data.items || []);
+      if (mapped.length === 0) {
+        statusEl.textContent = `Cloud OCR selesai (${labelScope}): 0 soal lengkap ditemukan.${data.notes ? ' Catatan: ' + data.notes : ''} Coba geser ke rentang halaman berikutnya.`;
+        this.toast('Tidak ada soal lengkap di rentang halaman ini.', 'info');
+        return;
+      }
+
+      let combined = mapped;
+      if (appendMode && textEl.value.trim().startsWith('[')) {
+        try {
+          const prev = JSON.parse(textEl.value.trim());
+          if (Array.isArray(prev)) combined = [...prev, ...mapped];
+        } catch (_) { /* ignore */ }
+      }
+
+      textEl.value = JSON.stringify(combined, null, 2);
+      statusEl.textContent = `Cloud OCR sukses (${labelScope}): ${mapped.length} soal terstruktur berhasil diekstrak!${data.notes ? ' (' + data.notes + ')' : ''}`;
+      this.toast(`Cloud OCR selesai! ${mapped.length} soal diekstrak — otomatis memeriksa redundansi...`, 'success');
+      await this.runRedundancyCheck();
+    } catch (err) {
+      this.setImportOcrProgress(false);
+      statusEl.textContent = 'Gagal menjalankan Cloud OCR: ' + err.message;
+      this.toast('Gagal Cloud OCR: ' + err.message, 'warn');
+    }
   },
 
   parseRawQuestionsInput(raw, defaults) {
@@ -3148,17 +3061,29 @@ const App = {
     );
 
     const curEnd = Number(document.getElementById('imp-page-end')?.value || 0);
-    if (this._loadedPdfMeta && curEnd < this._loadedPdfMeta.numPages) {
+    const hasMoreCloudPages = this._cloudDoc?.mimeType === 'application/pdf'
+      && (!this._cloudDoc.estimatedTotalPages || curEnd < this._cloudDoc.estimatedTotalPages);
+
+    if (hasMoreCloudPages || this.isAdmin) {
       const resEl = document.getElementById('imp-results');
       const submitBtn = document.getElementById('imp-submit-btn');
       if (submitBtn) submitBtn.disabled = true;
       this._importItems = [];
       if (resEl) {
         resEl.innerHTML = `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
-          <span><strong>Batch terkirim (${data?.inserted || 0} soal baru)!</strong> Buku masih memiliki sisa ${this._loadedPdfMeta.numPages - curEnd} halaman.</span>
-          <button type="button" onclick="App.processNextPdfBatch()" class="px-3 py-1.5 rounded-lg bg-amber-200 hover:bg-amber-300 text-stone-950 font-bold">
-            Lanjut +25 Hal Berikutnya &rarr;
-          </button>
+          <span><strong>Batch terkirim (${data?.inserted || 0} soal baru masuk staging)!</strong></span>
+          <div class="flex flex-wrap items-center gap-2">
+            ${hasMoreCloudPages ? `
+              <button type="button" onclick="App.processNextCloudBatch()" class="px-3 py-1.5 rounded-lg bg-amber-200 hover:bg-amber-300 text-stone-950 font-bold">
+                Lanjut +25 Hal Berikutnya &rarr;
+              </button>
+            ` : ''}
+            ${this.isAdmin ? `
+              <button type="button" onclick="App.closeImportModal(); App.navigate('admin');" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold">
+                Buka Panel Kurasi Admin &rarr;
+              </button>
+            ` : ''}
+          </div>
         </div>`;
       }
     } else {
@@ -3481,6 +3406,345 @@ const App = {
         inp.setSelectionRange(inp.value.length, inp.value.length);
       }
     }
+  },
+
+  // ==========================================================================
+  // 7. PANEL KURASI ADMIN (APPROVE, PUBLISH, REJECT & HAPUS QUESTION_STAGING)
+  // ==========================================================================
+  async renderAdminCuration() {
+    const root = document.getElementById('app-root');
+    if (!root) return;
+
+    if (!this.user) {
+      root.innerHTML = `
+        <div class="bezel-shell max-w-2xl mx-auto">
+          <div class="bezel-core p-8 text-center space-y-4">
+            <h1 class="font-editorial italic text-3xl text-slate-900">Panel Kurasi Admin</h1>
+            <p class="text-sm text-slate-600">Silakan login menggunakan akun Admin terdaftar untuk mengakses antrean kurasi soal.</p>
+            <button onclick="App.openAuthModal()" class="px-5 py-2.5 rounded-full bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold">
+              Login Akun Admin
+            </button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (!this.isAdmin) {
+      const ok = await this.checkAdminStatus();
+      if (!ok) {
+        root.innerHTML = `
+          <div class="bezel-shell max-w-2xl mx-auto">
+            <div class="bezel-core p-8 text-center space-y-4">
+              <span class="inline-flex px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">Akses Terbatas</span>
+              <h1 class="font-editorial italic text-3xl text-slate-900">Hanya untuk Akun Admin</h1>
+              <p class="text-sm text-slate-600">
+                Akun <strong>${this.escapeHtml(this.user.email || '')}</strong> tidak terdaftar sebagai kurator admin di <code>public.app_admins</code>.
+              </p>
+              <button onclick="App.navigate('bank')" class="px-5 py-2.5 rounded-full bg-slate-900 text-white text-xs font-bold">
+                Kembali ke Bank Soal
+              </button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+    }
+
+    root.innerHTML = `
+      <div class="space-y-6 fade-in">
+        <div class="bezel-shell">
+          <div class="bezel-core p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div class="space-y-1.5">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-extrabold uppercase tracking-[0.18em]">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                Kurator Terverifikasi &bull; ${this.escapeHtml(this.user.email || 'Admin')}
+              </div>
+              <h1 class="font-editorial italic text-3xl sm:text-4xl text-slate-900 leading-tight">Panel Kurasi Bank Soal</h1>
+              <p class="text-xs sm:text-sm text-slate-600 max-w-2xl">
+                Review hasil upload user (Cloud OCR) maupun crawler di <code>question_staging</code>. Klik <strong>Approve &amp; Publish</strong> agar soal langsung masuk ke <strong>Bank Soal Live</strong> dan siap dipakai latihan &amp; Simulasi CAT.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button id="admin-approve-all-btn" onclick="App.adminRunAction('APPROVE_ALL_PENDING_AND_PUBLISH')" class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm">
+                Approve &amp; Publish Semua PENDING
+              </button>
+              <button onclick="App.loadAdminStaging()" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold border border-slate-200">
+                Muat Ulang
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Status Filter Pills -->
+        <div id="admin-status-tabs" class="flex flex-wrap gap-2"></div>
+
+        <!-- Batch Action Bar -->
+        <div id="admin-batch-bar" class="hidden bg-white rounded-2xl p-4 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer select-none">
+            <input id="admin-select-all" type="checkbox" onchange="App.adminToggleSelectAll(this.checked)" class="rounded border-slate-300 text-indigo-600" />
+            <span>Pilih Semua di Halaman Ini (<span id="admin-selected-count">0</span> terpilih)</span>
+          </label>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="App.adminRunAction('APPROVE_AND_PUBLISH')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
+              Approve &amp; Publish Terpilih
+            </button>
+            <button onclick="App.adminRunAction('REJECT')" class="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold">
+              Tolak (Reject)
+            </button>
+            <button onclick="App.adminRunAction('DELETE')" class="px-3.5 py-2 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold">
+              Hapus Permanen
+            </button>
+          </div>
+        </div>
+
+        <!-- Staging List -->
+        <div id="admin-staging-list" class="space-y-4">
+          <div class="bg-white rounded-2xl p-8 text-center text-xs text-slate-500">Memuat antrean kurasi dari Supabase...</div>
+        </div>
+
+        <!-- Pagination -->
+        <div id="admin-pagination" class="flex items-center justify-between gap-3"></div>
+      </div>
+    `;
+
+    await this.loadAdminStaging();
+  },
+
+  async loadAdminStaging() {
+    const listEl = document.getElementById('admin-staging-list');
+    const tabsEl = document.getElementById('admin-status-tabs');
+    const batchBar = document.getElementById('admin-batch-bar');
+    const approveAllBtn = document.getElementById('admin-approve-all-btn');
+    const pagEl = document.getElementById('admin-pagination');
+    if (!listEl || !this.supabase) return;
+
+    listEl.innerHTML = `<div class="bg-white rounded-2xl p-8 text-center text-xs text-slate-500">Memuat data <code>${this.escapeHtml(this.adminState.status)}</code>...</div>`;
+    this.adminState.selectedIds = new Set();
+
+    const { data, error } = await this.supabase.rpc('admin_list_staging', {
+      p_status: this.adminState.status,
+      p_limit: this.adminState.limit,
+      p_offset: this.adminState.offset
+    });
+
+    if (error) {
+      listEl.innerHTML = `<div class="bg-rose-50 border border-rose-200 rounded-2xl p-5 text-xs text-rose-800 font-semibold">Gagal memuat antrean kurasi: ${this.escapeHtml(error.message)}</div>`;
+      return;
+    }
+
+    const counts = data?.counts || {};
+    const items = Array.isArray(data?.items) ? data.items : [];
+    this.adminState.counts = counts;
+    this.adminState.items = items;
+
+    const pendingCount = Number(counts.PENDING || 0);
+    if (approveAllBtn) {
+      approveAllBtn.textContent = `Approve & Publish Semua PENDING (${pendingCount})`;
+      approveAllBtn.disabled = pendingCount === 0;
+      approveAllBtn.classList.toggle('opacity-50', pendingCount === 0);
+      approveAllBtn.classList.toggle('cursor-not-allowed', pendingCount === 0);
+    }
+
+    const statusDefs = [
+      { key: 'PENDING', label: 'Menunggu Kurasi (PENDING)', cls: 'amber' },
+      { key: 'CONFLICT_KEY_EXPLANATION', label: 'Konflik Kunci', cls: 'rose' },
+      { key: 'DUPLICATE_SUSPECT', label: 'Suspek Duplikat', cls: 'slate' },
+      { key: 'REJECTED', label: 'Ditolak', cls: 'slate' },
+      { key: 'SYNCED', label: 'Sudah Live (SYNCED)', cls: 'emerald' }
+    ];
+
+    if (tabsEl) {
+      tabsEl.innerHTML = statusDefs.map((s) => {
+        const active = this.adminState.status === s.key;
+        const cnt = Number(counts[s.key] || 0);
+        return `
+          <button onclick="App.adminSelectStatus('${s.key}')" class="px-3.5 py-2 rounded-full text-xs font-bold border transition ${
+            active
+              ? 'bg-stone-950 text-amber-200 border-amber-300/40 shadow-sm'
+              : 'bg-white/95 text-slate-700 border-slate-200 hover:bg-slate-100'
+          }">
+            ${this.escapeHtml(s.label)}
+            <span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono ${active ? 'bg-amber-300/20 text-amber-200' : 'bg-slate-100 text-slate-700'}">${cnt}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    const isActionable = this.adminState.status !== 'SYNCED' && items.length > 0;
+    if (batchBar) {
+      batchBar.classList.toggle('hidden', !isActionable);
+      const selAll = document.getElementById('admin-select-all');
+      if (selAll) selAll.checked = false;
+      this.updateAdminSelectedCount();
+    }
+
+    if (items.length === 0) {
+      listEl.innerHTML = `
+        <div class="bg-white rounded-2xl p-10 text-center space-y-2 border border-slate-200">
+          <p class="text-sm font-bold text-slate-800">Tidak ada antrean dengan status ${this.escapeHtml(this.adminState.status)}</p>
+          <p class="text-xs text-slate-500">Semua soal pada kategori ini sudah bersih atau sudah dipublikasikan ke Bank Soal Live.</p>
+        </div>
+      `;
+    } else {
+      listEl.innerHTML = items.map((item) => {
+        const opts = Array.isArray(item.opsi_json) ? item.opsi_json : [];
+        const kb = item.kunci_atau_bobot_json || {};
+        const kunciKey = String(kb.kunci || '').toLowerCase();
+        const isTkp = String(item.kategori || '').toUpperCase() === 'TKP';
+        const isUserUpload = String(item.source_url || '').startsWith('user-upload:');
+        const createdStr = item.created_at ? new Date(item.created_at).toLocaleString('id-ID') : '-';
+
+        return `
+          <article class="bg-white rounded-2xl p-5 border border-slate-200 space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="flex items-start gap-2.5">
+                ${this.adminState.status !== 'SYNCED' ? `
+                  <input type="checkbox" data-admin-id="${this.escapeHtml(item.id)}" onchange="App.adminToggleSelect('${this.escapeHtml(item.id)}', this.checked)" class="mt-1 rounded border-slate-300 text-indigo-600" />
+                ` : ''}
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-900 font-extrabold">${this.escapeHtml(item.tahap || 'SKD')}</span>
+                  <span class="px-2 py-0.5 rounded-md bg-slate-900 text-amber-200 font-bold">${this.escapeHtml(item.kategori || '-')}</span>
+                  <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">${this.escapeHtml(item.sub_kategori || 'Umum')}</span>
+                  <span class="px-2 py-0.5 rounded-md ${isUserUpload ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'} font-bold">
+                    ${isUserUpload ? 'Upload User' : 'Crawler'}
+                  </span>
+                  <span class="text-slate-400 font-mono">${this.escapeHtml(createdStr)}</span>
+                </div>
+              </div>
+              ${this.adminState.status !== 'SYNCED' ? `
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button onclick="App.adminRunAction('APPROVE_AND_PUBLISH', ['${this.escapeHtml(item.id)}'])" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">
+                    Approve &amp; Publish
+                  </button>
+                  <button onclick="App.adminRunAction('REJECT', ['${this.escapeHtml(item.id)}'])" class="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-[11px] font-bold">
+                    Tolak
+                  </button>
+                  <button onclick="App.adminRunAction('DELETE', ['${this.escapeHtml(item.id)}'])" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold">
+                    Hapus
+                  </button>
+                </div>
+              ` : `
+                <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">LIVE DI BANK SOAL</span>
+              `}
+            </div>
+
+            <p class="text-sm text-slate-900 font-medium leading-relaxed whitespace-pre-line">${this.escapeHtml(item.pertanyaan)}</p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+              ${opts.map((o) => {
+                const oid = String(o.id || '').toLowerCase();
+                const isKey = !isTkp && oid === kunciKey;
+                const tkpScore = isTkp ? (kb[oid] ?? kb[oid.toUpperCase()] ?? '-') : null;
+                return `
+                  <div class="px-3 py-2 rounded-xl border ${isKey ? 'bg-emerald-50 border-emerald-300 text-emerald-950 font-semibold' : 'bg-slate-50 border-slate-200/80 text-slate-700'}">
+                    <span class="font-mono font-bold uppercase mr-1.5">${this.escapeHtml(oid)}.</span>
+                    <span>${this.escapeHtml(o.text)}</span>
+                    ${isKey ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">KUNCI</span>` : ''}
+                    ${isTkp ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-mono font-bold">Bobot ${this.escapeHtml(tkpScore)}</span>` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200/70 text-xs text-slate-700 leading-relaxed">
+              <strong class="text-amber-950">Pembahasan:</strong> ${this.escapeHtml(item.pembahasan || '-')}
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    if (pagEl) {
+      const totalForStatus = Number(counts[this.adminState.status] || 0);
+      const hasPrev = this.adminState.offset > 0;
+      const hasNext = this.adminState.offset + this.adminState.limit < totalForStatus;
+      pagEl.innerHTML = `
+        <span class="text-xs text-stone-200 font-mono">
+          Menampilkan ${items.length === 0 ? 0 : this.adminState.offset + 1}–${this.adminState.offset + items.length} dari ${totalForStatus} soal
+        </span>
+        <div class="flex items-center gap-2">
+          <button onclick="App.adminChangePage(-1)" ${!hasPrev ? 'disabled' : ''} class="px-3.5 py-1.5 rounded-xl bg-white text-slate-800 text-xs font-bold disabled:opacity-40">
+            &larr; Sebelumnya
+          </button>
+          <button onclick="App.adminChangePage(1)" ${!hasNext ? 'disabled' : ''} class="px-3.5 py-1.5 rounded-xl bg-white text-slate-800 text-xs font-bold disabled:opacity-40">
+            Berikutnya &rarr;
+          </button>
+        </div>
+      `;
+    }
+  },
+
+  adminSelectStatus(status) {
+    this.adminState.status = status;
+    this.adminState.offset = 0;
+    this.loadAdminStaging();
+  },
+
+  adminChangePage(delta) {
+    this.adminState.offset = Math.max(0, this.adminState.offset + delta * this.adminState.limit);
+    this.loadAdminStaging();
+  },
+
+  adminToggleSelect(id, checked) {
+    if (checked) this.adminState.selectedIds.add(id);
+    else this.adminState.selectedIds.delete(id);
+    this.updateAdminSelectedCount();
+  },
+
+  adminToggleSelectAll(checked) {
+    this.adminState.selectedIds = new Set();
+    document.querySelectorAll('[data-admin-id]').forEach((cb) => {
+      cb.checked = checked;
+      if (checked) this.adminState.selectedIds.add(cb.dataset.adminId);
+    });
+    this.updateAdminSelectedCount();
+  },
+
+  updateAdminSelectedCount() {
+    const el = document.getElementById('admin-selected-count');
+    if (el) el.textContent = String(this.adminState.selectedIds.size);
+  },
+
+  async adminRunAction(action, explicitIds = null) {
+    if (!this.supabase || !this.isAdmin) return;
+    const isAllPending = action === 'APPROVE_ALL_PENDING_AND_PUBLISH';
+    const ids = explicitIds || Array.from(this.adminState.selectedIds);
+
+    if (!isAllPending && ids.length === 0) {
+      this.toast('Pilih minimal 1 soal terlebih dahulu.', 'warn');
+      return;
+    }
+
+    if (action === 'DELETE' && !confirm(`Hapus permanen ${ids.length} soal dari antrean staging?`)) {
+      return;
+    }
+    if (isAllPending && !confirm(`Approve & Publish SEMUA ${this.adminState.counts?.PENDING || 0} soal PENDING ke Bank Soal Live sekarang?`)) {
+      return;
+    }
+
+    const { data, error } = await this.supabase.rpc('admin_review_staging', {
+      p_ids: isAllPending ? null : ids,
+      p_action: action
+    });
+
+    if (error) {
+      this.toast('Aksi kurasi gagal: ' + error.message, 'warn');
+      return;
+    }
+
+    if (action === 'APPROVE_AND_PUBLISH' || isAllPending) {
+      this.toast(
+        `Berhasil! +${data?.published || 0} soal resmi LIVE di Bank Soal (disetujui: ${data?.approved || 0}, dilewati: ${data?.skipped || 0}).`,
+        'success'
+      );
+    } else if (action === 'REJECT') {
+      this.toast(`${data?.rejected || 0} soal ditandai REJECTED.`, 'info');
+    } else if (action === 'DELETE') {
+      this.toast(`${data?.deleted || 0} soal dihapus permanen dari staging.`, 'info');
+    }
+
+    await this.loadAdminStaging();
   },
 
   recordLocalQuestionAttempt(q, res) {
