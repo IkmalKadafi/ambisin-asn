@@ -1,1 +1,38 @@
-{}
+{
+  "https://www.detik.com/sulsel/berita/d-8523663/kumpulan-contoh-soal-skd-cpns-lengkap-kunci-jawabannya-yuk-berlatih": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "2c8a165774bcc17cd8c348eda0a9e3da9d85b3410197a772c81c4f236a58c50e",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-06T01:20:28.748343+00:00"
+  },
+  "https://www.detik.com/edu/detikpedia/d-7581288/50-contoh-soal-skd-cpns-2024-lengkap-ada-twk-tiu-dan-tkp": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "80e760b68d4af4fccb9aadd1e3f031f62d5636c811a8c3060de87ee30c87a08f",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-06T01:20:32.156531+00:00"
+  },
+  "https://www.detik.com/jateng/bisnis/d-7581367/20-contoh-soal-tiu-cpns-2024-materi-silogisme-dan-pembahasannya": {
+    "consecutive_failures": 1,
+    "last_error": "HTTPSConnectionPool(host='www.detik.com', port=443): Read timed out. (read timeout=25)"
+  },
+  "https://www.kompas.com/skola/read/2024/10/01/190000869/10-latihan-soal-dan-jawaban-tiu-cpns-2024-materi-penalaran-logika": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "902344deb777d1aacfbd8a4ab0c1bd3c638f42bc0303259c2dfa17b1589c1484",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-06T01:21:28.031350+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/30/190000169/latihan-soal-dan-jawaban-tiu-cpns-2024-materi-penalaran-logika": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "f3e1b2faf90cd39e8d5e12207c59b41839e5add7ef8cdd2254c85725ae2d77ce",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-06T01:21:30.542765+00:00"
+  }
+}
