@@ -4,6 +4,15 @@ on:
   schedule:
     - cron: '0 20 * * *' # 03:00 WIB setiap hari
   workflow_dispatch:
+    inputs:
+      max_docs:
+        description: 'Maksimum dokumen (artikel/PDF) per eksekusi (default 28)'
+        required: false
+        default: '28'
+      max_ai_chunks:
+        description: 'Maksimum AI extraction chunks per eksekusi (default 70)'
+        required: false
+        default: '70'
 
 permissions:
   contents: write
@@ -24,13 +33,15 @@ jobs:
       - name: Install dependencies
         run: pip install -r crawler/requirements.txt
 
-      - name: Run incremental crawler & deduplicator
+      - name: Run high-volume gap-driven crawler & deduplicator
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          MAX_DOCUMENTS_PER_RUN: ${{ github.event.inputs.max_docs || '28' }}
+          MAX_AI_CHUNKS_PER_RUN: ${{ github.event.inputs.max_ai_chunks || '70' }}
         run: python crawler/main.py
 
       - name: Upload raw text snapshot for 7-day replay debug

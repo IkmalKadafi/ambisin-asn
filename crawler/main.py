@@ -1,28 +1,31 @@
 """
-AMBISINASN - Daily Crawler, Discovery, Sanitizer, Quality Gate & 3-Source Deduplicator
+AMBISINASN - High-Volume Gap-Driven Crawler, PDF Harvester, Cleaner & 3-Source Deduplicator
 Fitur lengkap:
-1. Auto-Discovery (`type: "tag_index"`) + Direct Article (`type: "article"`)
-2. Incremental Crawl (`crawl_logs.json` via ETag / Last-Modified / Content SHA-256 + Auto-Pause 3x gagal)
-3. Raw Text Snapshot (`raw_cache/`) & `--replay-from` untuk debug tanpa crawl ulang
-4. Sanitasi HTML anti-XSS & Automated Quality Gate (5 opsi unik, cek missing gambar, bobot TKP 1-5, konflik kunci-pembahasan)
-5. Deduplikasi 2 Lapis (SHA-256 + TF-IDF Cosine >= 0.80) terhadap 3 SUMBER sekaligus:
-   - Supabase `public.questions` (Bank Soal Live)
-   - Supabase `public.question_staging` (Antrean Review Cloud)
-   - Google Sheets `Staging_Review` (Antrean Review Spreadsheet)
-   + Intra-batch dedup!
-6. Strict Append-Only Output ke Supabase `question_staging` (ignore-duplicates) & Google Sheets `Staging_Review`
+1. Gap-Driven Prioritization: baca jumlah soal aktif per kategori di Supabase, prioritaskan topik paling defisit (SKB / TWK / TIU / TKP)
+2. Multi-Channel Harvester:
+   - `tag_index` (multi-halaman dengan pagination + filter anti-berita `exclude_pattern` + auto-discovery link `.pdf`)
+   - `article` (halaman latihan soal langsung)
+   - `pdf_url` (ekstrak bank soal dari PDF publik via `pypdf` + auto-skip PDF hasil scan gambar)
+   - `official_doc` (ekstrak PDF regulasi/modul resmi instansi -> generate soal HOTS tersitasi pasal)
+3. High-Volume Harvest Budget (`MAX_DOCUMENTS_PER_RUN` default 28, `MAX_AI_CHUNKS_PER_RUN` default 70, `MAX_CHARS_PER_DOC` 60.000)
+   agar setelah cleaning + Quality Gate + Dedup tetap menghasilkan puluhan hingga ratusan soal baru per eksekusi!
+4. Pre-AI Question Density Check (lewati halaman berita tanpa soal sebelum memakai 1 token pun)
+5. Source Yield Tracking & 7-Day Auto-Cooldown untuk sumber kering (3x berturut-turut yield 0)
+6. Deduplikasi 2 Lapis (SHA-256 + TF-IDF Cosine >= 0.80) lintas 3 sumber + intra-batch + Strict Append-Only
 """
 
 import argparse
 import hashlib
 import html
+import io
 import json
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup
@@ -44,6 +47,11 @@ VISUAL_KEYWORDS = (
     "diagram berikut",
     "pola gambar",
 )
+
+MAX_DOCUMENTS_PER_RUN = int(os.getenv("MAX_DOCUMENTS_PER_RUN", "28"))
+MAX_AI_CHUNKS_PER_RUN = int(os.getenv("MAX_AI_CHUNKS_PER_RUN", "70"))
+MAX_CHARS_PER_DOC = int(os.getenv("MAX_CHARS_PER_DOC", "60000"))
+CHUNK_SIZE = 12000
 
 
 def sanitize_plain_text(value: str) -> str:
@@ -91,7 +99,7 @@ def fetch_supabase_table_for_dedup(table_name: str, extra_filter: str = "") -> l
 
     try:
         while offset < 50000:
-            query = f"select=id,hash_teks,pertanyaan&order=created_at.asc{extra_filter}"
+            query = f"select=id,hash_teks,pertanyaan,tahap,kategori&order=created_at.asc{extra_filter}"
             resp = requests.get(
                 f"{supa_url}/rest/v1/{table_name}?{query}",
                 headers={
@@ -112,18 +120,27 @@ def fetch_supabase_table_for_dedup(table_name: str, extra_filter: str = "") -> l
                 break
             offset += page_size
 
-        print(f"[OK] Menarik {len(all_rows)} baris dari Supabase `{table_name}` untuk deduplikasi.")
+        print(f"[OK] Menarik {len(all_rows)} baris dari Supabase `{table_name}` untuk deduplikasi & Gap Analyzer.")
         return all_rows
     except requests.RequestException as exc:
         print(f"[WARN] Gagal menarik `{table_name}` dari Supabase: {exc}")
         return all_rows
 
 
-def fetch_existing_from_supabase() -> list[dict]:
-    return (
-        fetch_supabase_table_for_dedup("questions", "&is_active=eq.true")
-        + fetch_supabase_table_for_dedup("question_staging")
-    )
+def compute_gap_priority_map(existing_live_rows: list[dict]) -> dict[str, int]:
+    """Hitung jumlah soal aktif per bucket (SKB, TWK, TIU, TKP, SKD) untuk prioritas Gap-Driven."""
+    counts = {"SKB": 0, "TWK": 0, "TIU": 0, "TKP": 0, "SKD": 0}
+    for row in existing_live_rows:
+        tahap = (row.get("tahap") or "").upper()
+        kat = (row.get("kategori") or "").upper()
+        if tahap == "SKB":
+            counts["SKB"] += 1
+        elif tahap == "SKD":
+            counts["SKD"] += 1
+            if kat in ("TWK", "TIU", "TKP"):
+                counts[kat] += 1
+    print(f"[GAP ANALYZER] Distribusi soal live saat ini: {counts} (prioritas dari jumlah terkecil).")
+    return counts
 
 
 def fetch_existing_from_staging_sheet() -> list[dict]:
@@ -158,50 +175,220 @@ def fetch_existing_from_staging_sheet() -> list[dict]:
         return []
 
 
-def discover_article_urls(source: dict, logs: dict) -> list[str]:
-    """Temukan artikel soal CPNS baru dari halaman tag/index terbuka yang belum pernah di-crawl."""
-    index_url = source["url"]
-    link_re = re.compile(source["link_pattern"], re.IGNORECASE)
-    kw_re = re.compile(source.get("keyword_pattern", "soal"), re.IGNORECASE)
-    max_new = int(source.get("max_new_articles_per_run", 3))
-
+def is_source_in_cooldown(source_name: str, logs: dict) -> bool:
+    stats = logs.get("_source_stats", {}).get(source_name, {})
+    cooldown_until = stats.get("cooldown_until")
+    if not cooldown_until:
+        return False
     try:
-        resp = requests.get(index_url, headers={"User-Agent": USER_AGENT}, timeout=25)
-        resp.raise_for_status()
-    except requests.RequestException as exc:
-        print(f"[ERROR] Gagal fetch index {index_url}: {exc}")
-        return []
+        dt = datetime.fromisoformat(cooldown_until)
+        if dt > datetime.now(timezone.utc):
+            print(f"[COOLDOWN] Melewati `{source_name}` hingga {cooldown_until} (3x yield 0 berturut-turut).")
+            return True
+    except ValueError:
+        pass
+    return False
 
-    raw_links = re.findall(r'href=["\'](https?://[^"\']+)["\']', resp.text, flags=re.IGNORECASE)
+
+def update_source_yield_stats(source_name: str, new_valid_count: int, logs: dict) -> None:
+    all_stats = logs.setdefault("_source_stats", {})
+    st = all_stats.get(source_name, {"zero_streak": 0, "total_yield": 0, "runs": 0})
+    st["runs"] = st.get("runs", 0) + 1
+    st["total_yield"] = st.get("total_yield", 0) + new_valid_count
+    st["last_yield"] = new_valid_count
+    st["last_run_at"] = datetime.now(timezone.utc).isoformat()
+    if new_valid_count == 0:
+        st["zero_streak"] = st.get("zero_streak", 0) + 1
+        if st["zero_streak"] >= 3:
+            st["cooldown_until"] = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+            print(f"[COOLDOWN SET] `{source_name}` 3x berturut-turut yield=0 -> cooldown 7 hari.")
+    else:
+        st["zero_streak"] = 0
+        st.pop("cooldown_until", None)
+    all_stats[source_name] = st
+
+
+def build_paginated_urls(source: dict) -> list[str]:
+    base_url = source["url"].rstrip("/")
+    max_pages = max(1, int(source.get("max_pages", 1)))
+    page_param = source.get("page_param", "")
+    urls = [source["url"]]
+    if max_pages <= 1 or not page_param:
+        return urls
+    for page in range(2, max_pages + 1):
+        suffix = page_param.replace("{page}", str(page)).replace("{offset10}", str((page - 1) * 10))
+        if suffix.startswith("?"):
+            urls.append(f"{base_url}{suffix}")
+        elif suffix.startswith("/"):
+            urls.append(f"{base_url}{suffix}")
+        else:
+            urls.append(f"{base_url}/{suffix}")
+    return urls
+
+
+def discover_article_urls(source: dict, logs: dict) -> list[str]:
+    """Temukan banyak artikel latihan soal CPNS baru lintas multi-halaman tag/index."""
+    link_re = re.compile(source["link_pattern"], re.IGNORECASE)
+    kw_re = re.compile(source.get("keyword_pattern", "contoh-soal|latihan-soal"), re.IGNORECASE)
+    exc_pat = source.get("exclude_pattern", "")
+    exc_re = re.compile(exc_pat, re.IGNORECASE) if exc_pat else None
+    max_new = int(source.get("max_new_articles_per_run", 5))
+
     candidates: list[str] = []
     seen = set()
-    for link in raw_links:
-        clean_link = link.split("#")[0].split("?")[0]
-        if clean_link in seen:
+
+    for page_url in build_paginated_urls(source):
+        if len(candidates) >= max_new:
+            break
+        try:
+            resp = requests.get(page_url, headers={"User-Agent": USER_AGENT}, timeout=25)
+            resp.raise_for_status()
+        except requests.RequestException as exc:
+            print(f"[WARN] Gagal fetch index {page_url}: {exc}")
             continue
-        if link_re.fullmatch(clean_link) and kw_re.search(clean_link):
-            seen.add(clean_link)
-            entry = logs.get(clean_link, {})
+
+        raw_links = re.findall(r'href=["\']([^"\']+)["\']', resp.text, flags=re.IGNORECASE)
+        for raw in raw_links:
+            full_link = urljoin(page_url, raw).split("#")[0].split("?")[0]
+            if full_link in seen:
+                continue
+            if not link_re.fullmatch(full_link):
+                continue
+            if not kw_re.search(full_link):
+                continue
+            if exc_re and exc_re.search(full_link):
+                continue
+            seen.add(full_link)
+            entry = logs.get(full_link, {})
             if entry.get("last_success_at") or entry.get("status") == "PAUSED":
                 continue
-            candidates.append(clean_link)
+            candidates.append(full_link)
             if len(candidates) >= max_new:
                 break
+        time.sleep(1)
 
-    print(f"[DISCOVER] {source['name']}: ditemukan {len(candidates)} artikel baru untuk diproses.")
+    print(f"[DISCOVER] {source['name']}: ditemukan {len(candidates)} artikel soal baru untuk diproses.")
     return candidates
 
 
-def fetch_incremental(url: str, frequency: str, logs: dict, snapshot_dir: Path) -> str | None:
+def looks_like_question_page(text: str) -> bool:
+    """Pre-AI filter ringan: pastikan halaman benar-benar memuat butir soal pilihan ganda, bukan sekadar berita."""
+    if len(text) < 400:
+        return False
+    lower = text.lower()
+    option_hits = len(re.findall(r"(?:^|\n)\s*[a-eA-E][\.\)]\s+\S", text))
+    numbered_hits = len(re.findall(r"(?:^|\n)\s*\d{1,2}[\.\)]\s+\S", text))
+    answer_hits = len(re.findall(r"\b(?:jawaban|kunci jawaban|pembahasan)\b", lower))
+    return (option_hits >= 5) or (numbered_hits >= 4 and answer_hits >= 2)
+
+
+def extract_pdf_links_from_html(html_text: str, base_url: str) -> list[str]:
+    links = re.findall(r'href=["\']([^"\']+\.pdf(?:\?[^"\']*)?)["\']', html_text, flags=re.IGNORECASE)
+    found = []
+    seen = set()
+    for l in links:
+        full = urljoin(base_url, l).split("#")[0]
+        if full.startswith("https://") and full not in seen:
+            seen.add(full)
+            found.append(full)
+    return found[:3]
+
+
+def fetch_pdf_incremental(
+    pdf_url: str,
+    frequency: str,
+    logs: dict,
+    snapshot_dir: Path,
+    max_pages: int = 25,
+) -> str | None:
+    """Unduh PDF publik, cek text-layer (auto-skip PDF scan gambar), dan ekstrak teks bersih."""
+    entry = logs.get(pdf_url, {"consecutive_failures": 0})
+    if entry.get("status") == "PAUSED":
+        return None
+    if frequency == "ONCE" and entry.get("last_success_at"):
+        return None
+
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        print("[WARN] pypdf belum terpasang; melewati PDF.")
+        return None
+
+    try:
+        resp = requests.get(pdf_url, headers={"User-Agent": USER_AGENT}, timeout=35)
+        resp.raise_for_status()
+        content_type = (resp.headers.get("Content-Type") or "").lower()
+        if "pdf" not in content_type and not resp.content[:5].startswith(b"%PDF-"):
+            print(f"[SKIP PDF] {pdf_url} bukan file PDF valid ({content_type}).")
+            return None
+        if len(resp.content) > 15 * 1024 * 1024:
+            print(f"[SKIP PDF] {pdf_url} terlalu besar (>15MB).")
+            return None
+
+        reader = PdfReader(io.BytesIO(resp.content))
+        total_pages = min(len(reader.pages), max_pages)
+        sample_text = ""
+        pages_text: list[str] = []
+        for idx in range(total_pages):
+            ptxt = (reader.pages[idx].extract_text() or "").strip()
+            if idx < 5:
+                sample_text += ptxt
+            if ptxt:
+                pages_text.append(f"--- HALAMAN {idx + 1} ---\n{ptxt}")
+
+        if len(re.sub(r"\s+", "", sample_text)) < 250:
+            print(f"[SKIP SCAN PDF] {pdf_url} terdeteksi PDF hasil scan gambar (teks < 250 karakter). Hemat kuota AI!")
+            logs[pdf_url] = {
+                "status": "PAUSED",
+                "last_error": "SCAN_ONLY_PDF",
+                "last_success_at": datetime.now(timezone.utc).isoformat(),
+            }
+            return None
+
+        main_text = "\n\n".join(pages_text)
+        content_hash = hashlib.sha256(main_text.encode("utf-8")).hexdigest()
+        if entry.get("content_hash") == content_hash:
+            return None
+
+        slug = hashlib.md5(pdf_url.encode("utf-8")).hexdigest()[:12]
+        snapshot_dir.mkdir(parents=True, exist_ok=True)
+        (snapshot_dir / f"pdf_{slug}.txt").write_text(f"SOURCE_URL: {pdf_url}\n\n{main_text[:80000]}", encoding="utf-8")
+
+        logs[pdf_url] = {
+            "content_hash": content_hash,
+            "consecutive_failures": 0,
+            "status": "ACTIVE",
+            "last_success_at": datetime.now(timezone.utc).isoformat(),
+        }
+        print(f"[FETCH PDF] {pdf_url} -> {total_pages} halaman, {len(main_text)} karakter teks bersih.")
+        return main_text
+    except Exception as exc:
+        failures = entry.get("consecutive_failures", 0) + 1
+        entry["consecutive_failures"] = failures
+        entry["last_error"] = str(exc)
+        if failures >= 3:
+            entry["status"] = "PAUSED"
+        logs[pdf_url] = entry
+        print(f"[ERROR PDF] Gagal proses {pdf_url}: {exc}")
+        return None
+
+
+def fetch_incremental(
+    url: str,
+    frequency: str,
+    logs: dict,
+    snapshot_dir: Path,
+    auto_discover_pdfs: bool = False,
+) -> tuple[str | None, list[str]]:
     entry = logs.get(url, {"consecutive_failures": 0})
 
     if entry.get("status") == "PAUSED":
         print(f"[SKIP] {url} berstatus PAUSED (3x gagal berturut-turut).")
-        return None
+        return None, []
 
     if frequency == "ONCE" and entry.get("last_success_at"):
         print(f"[SKIP] {url} sudah pernah sukses di-crawl (ONCE).")
-        return None
+        return None, []
 
     headers = {"User-Agent": USER_AGENT}
     if entry.get("etag"):
@@ -209,18 +396,20 @@ def fetch_incremental(url: str, frequency: str, logs: dict, snapshot_dir: Path) 
     if entry.get("last_modified"):
         headers["If-Modified-Since"] = entry["last_modified"]
 
-    # Muat seluruh halaman artikel sekaligus untuk portal berita ber-halaman (Kompas ?page=all, Detik ?single=1)
+    # Muat seluruh halaman artikel sekaligus untuk portal berita ber-halaman
     fetch_url = url
     if "kompas.com" in url and "page=all" not in url:
         fetch_url = f"{url}?page=all"
     elif "detik.com" in url and "single=1" not in url:
         fetch_url = f"{url}?single=1"
+    elif "suara.com" in url and "page=all" not in url:
+        fetch_url = f"{url}?page=all"
 
     try:
         resp = requests.get(fetch_url, headers=headers, timeout=25)
         if resp.status_code == 304:
             print(f"[SKIP 304] {url} belum berubah.")
-            return None
+            return None, []
         resp.raise_for_status()
     except requests.RequestException as exc:
         failures = entry.get("consecutive_failures", 0) + 1
@@ -230,13 +419,18 @@ def fetch_incremental(url: str, frequency: str, logs: dict, snapshot_dir: Path) 
             entry["status"] = "PAUSED"
         logs[url] = entry
         print(f"[ERROR] Gagal fetch {fetch_url} ({failures}/3): {exc}")
-        return None
+        return None, []
+
+    discovered_pdfs = extract_pdf_links_from_html(resp.text, url) if auto_discover_pdfs else []
 
     soup = BeautifulSoup(resp.text, "html.parser")
-    # Prioritaskan kontainer isi artikel utama agar tidak terpotong menu navigasi/sidebar (misal Kompas .read__content)
+    # Prioritaskan kontainer isi artikel utama (Katadata, Kompas, Detik, Suara, generic)
     article_node = (
-        soup.select_one(".read__content")
+        soup.select_one(".detail-body")
+        or soup.select_one(".read__content")
         or soup.select_one(".detail__body-text")
+        or soup.select_one(".detail-content")
+        or soup.select_one(".main-content")
         or soup.select_one("article")
         or soup.select_one("main")
         or soup
@@ -246,10 +440,19 @@ def fetch_incremental(url: str, frequency: str, logs: dict, snapshot_dir: Path) 
     main_text = article_node.get_text(separator="\n", strip=True)
     print(f"[FETCH] {url} -> {len(main_text)} karakter konten artikel bersih.")
 
+    if not looks_like_question_page(main_text):
+        print(f"[SKIP NON-SOAL] {url} tidak terdeteksi memuat paket soal pilihan ganda (hemat kuota AI!).")
+        logs[url] = {
+            "status": "ACTIVE",
+            "last_error": "SKIPPED_NON_QUESTION_PAGE",
+            "last_success_at": datetime.now(timezone.utc).isoformat(),
+        }
+        return None, discovered_pdfs
+
     content_hash = hashlib.sha256(main_text.encode("utf-8")).hexdigest()
     if entry.get("content_hash") == content_hash:
         print(f"[SKIP HASH] Konten utama {url} tidak berubah.")
-        return None
+        return None, discovered_pdfs
 
     slug = hashlib.md5(url.encode("utf-8")).hexdigest()[:12]
     snapshot_dir.mkdir(parents=True, exist_ok=True)
@@ -263,7 +466,7 @@ def fetch_incremental(url: str, frequency: str, logs: dict, snapshot_dir: Path) 
         "status": "ACTIVE",
         "last_success_at": datetime.now(timezone.utc).isoformat(),
     }
-    return main_text
+    return main_text, discovered_pdfs
 
 
 def sanitize_and_validate_item(item: dict, source_url: str = "") -> tuple[bool, str, dict]:
@@ -398,12 +601,66 @@ def check_duplicates(new_items: list[dict], existing_questions: list[dict]) -> l
     return unique_new
 
 
-def format_with_gemini_batches(raw_text: str) -> tuple[list[dict], bool]:
-    """Ekstrak soal via Gemini API (model utama gemini-3.5-flash-lite + fallback otomatis). Mengembalikan (items, api_ok)."""
+def build_extraction_prompt(chunk: str, mode: str = "extract", meta: dict | None = None) -> str:
+    meta = meta or {}
+    if mode == "official_doc":
+        target_tahap = meta.get("target_tahap", "SKB")
+        target_kat = meta.get("target_kategori", "Analis Kebijakan")
+        target_instansi = meta.get("target_instansi", "")
+        return (
+            "Kamu adalah penyusun soal CAT BKN CPNS profesional. Berdasarkan HANYA teks dokumen resmi/regulasi/modul "
+            "pemerintah di bawah ini, buat 5 hingga 8 soal pilihan ganda HOTS orisinal berstandar CAT BKN dalam format JSON array murni.\n"
+            "Aturan ketat:\n"
+            f"- tahap: '{target_tahap}'\n"
+            f"- kategori: '{target_kat}'\n"
+            f"- target_instansi: '{target_instansi}'\n"
+            "- sub_kategori: topik spesifik sesuai isi pasal/bab dokumen\n"
+            "- kesulitan: 'Mudah' | 'Sedang' | 'Sulit'\n"
+            "- tahun_edisi: 2026\n"
+            "- pertanyaan: studi kasus atau uji pemahaman akurat berdasarkan teks dokumen (JANGAN mengarang nomor pasal di luar teks!)\n"
+            "- opsi_json: array tepat 5 objek [{'id':'a','text':'...'}, ..., {'id':'e','text':'...'}], semua opsi unik dan masuk akal\n"
+            "- kunci_atau_bobot: {'kunci':'b'} (1 jawaban pasti benar sesuai teks dokumen)\n"
+            "- pembahasan: WAJIB mencantumkan rujukan pasal/bab/kutipan langsung dari teks dokumen sumber\n"
+            "- quality_score: 80-95\n"
+            "- key_explanation_conflict: false\n"
+            "Jika teks hanya daftar isi/sampul/tidak cukup materi, balas [].\n\nTEKS DOKUMEN RESMI:\n"
+            + chunk
+        )
+
+    return (
+        "Kamu adalah kurator soal CAT BKN CPNS profesional. Ekstrak SELURUH soal pilihan ganda CPNS yang lengkap "
+        "dari teks artikel/PDF berikut ke dalam JSON array murni. Jangan lewatkan soal yang valid!\n"
+        "Aturan ketat setiap objek JSON:\n"
+        "- tahap: 'SKD' atau 'SKB'\n"
+        "- kategori: 'TWK', 'TIU', 'TKP' (untuk SKD), atau nama jabatan ('Pranata Komputer'|'Analis Kebijakan'|'Auditor'|'Tenaga Kesehatan'|'Guru / Pendidik'|'Analis Hukum') untuk SKB\n"
+        "- sub_kategori: gunakan nama standar bila cocok (TWK: 'Pilar Negara'|'Nasionalisme'|'Bela Negara'|'Integritas'|'Bahasa Indonesia'; TIU: 'Analogi Verbal'|'Silogisme'|'Penalaran Analitis'|'Deret Angka'|'Perbandingan Kuantitatif'|'Figural Serial'; TKP: 'Pelayanan Publik'|'Profesionalisme'|'Jejaring Kerja'|'TIK'|'Sosial Budaya'|'Anti-Radikalisme')\n"
+        "- kesulitan: 'Mudah' | 'Sedang' | 'Sulit'\n"
+        "- tahun_edisi: angka tahun (default 2026)\n"
+        "- target_instansi: kosong '' jika umum, atau nama instansi spesifik jika khusus instansi tertentu\n"
+        "- pertanyaan: teks soal bersih tanpa nomor urut\n"
+        "- opsi_json: array tepat 5 objek [{'id':'a','text':'...'}, ..., {'id':'e','text':'...'}. Jika artikel hanya punya 4 opsi A-D, JANGAN masukkan soal tersebut]\n"
+        "- kunci_atau_bobot: {'kunci':'b'} untuk TWK/TIU/SKB, atau bobot unik 1..5 {'a':5,'b':3,'c':4,'d':1,'e':2} untuk TKP\n"
+        "- pembahasan: penjelasan logis dan ringkas (jika artikel hanya menulis kunci tanpa pembahasan panjang, buatkan pembahasan akademis yang akurat)\n"
+        "- quality_score: skor kualitas 0-100\n"
+        "- key_explanation_conflict: boolean (true jika kunci bertentangan dengan pembahasan)\n"
+        "Jika tidak ada soal valid di teks, balas [].\n\nTEKS SUMBER:\n"
+        + chunk
+    )
+
+
+def format_with_gemini_batches(
+    raw_text: str,
+    remaining_chunk_budget: int,
+    mode: str = "extract",
+    meta: dict | None = None,
+) -> tuple[list[dict], bool, int]:
+    """Ekstrak soal via Gemini API (model utama gemini-3.5-flash-lite + fallback otomatis). Return (items, api_ok, chunks_used)."""
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         print("[WARN] GEMINI_API_KEY tidak tersedia; melewati ekstraksi AI.")
-        return [], False
+        return [], False, 0
+    if remaining_chunk_budget <= 0:
+        return [], False, 0
 
     from google import genai
     from google.genai import types
@@ -413,32 +670,17 @@ def format_with_gemini_batches(raw_text: str) -> tuple[list[dict], bool]:
     candidate_models = [m for m in [env_model, "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"] if m]
     active_model = candidate_models[0]
 
-    chunks = [raw_text[i : i + 12000] for i in range(0, min(len(raw_text), 36000), 12000)]
+    max_len = min(len(raw_text), MAX_CHARS_PER_DOC)
+    chunks = [raw_text[i : i + CHUNK_SIZE] for i in range(0, max_len, CHUNK_SIZE)][:remaining_chunk_budget]
     all_parsed: list[dict] = []
     any_success = False
+    chunks_used = 0
 
     for idx, chunk in enumerate(chunks, start=1):
-        prompt = (
-            "Kamu adalah kurator soal CAT BKN CPNS profesional. Ekstrak seluruh soal pilihan ganda CPNS yang lengkap "
-            "dari teks artikel berikut ke dalam JSON array murni.\n"
-            "Aturan ketat setiap objek JSON:\n"
-            "- tahap: 'SKD' atau 'SKB'\n"
-            "- kategori: 'TWK', 'TIU', 'TKP' (untuk SKD), atau nama jabatan ('Pranata Komputer'|'Analis Kebijakan'|'Auditor'|'Tenaga Kesehatan'|'Guru / Pendidik'|'Analis Hukum') untuk SKB\n"
-            "- sub_kategori: gunakan nama standar bila cocok (TWK: 'Pilar Negara'|'Nasionalisme'|'Bela Negara'|'Integritas'|'Bahasa Indonesia'; TIU: 'Analogi Verbal'|'Silogisme'|'Penalaran Analitis'|'Deret Angka'|'Perbandingan Kuantitatif'|'Figural Serial'; TKP: 'Pelayanan Publik'|'Profesionalisme'|'Jejaring Kerja'|'TIK'|'Sosial Budaya'|'Anti-Radikalisme')\n"
-            "- kesulitan: 'Mudah' | 'Sedang' | 'Sulit'\n"
-            "- tahun_edisi: angka tahun (default 2026)\n"
-            "- target_instansi: kosong '' jika umum, atau nama instansi spesifik jika khusus instansi tertentu\n"
-            "- pertanyaan: teks soal bersih tanpa nomor urut\n"
-            "- opsi_json: array tepat 5 objek [{'id':'a','text':'...'}, ..., {'id':'e','text':'...'}]\n"
-            "- kunci_atau_bobot: {'kunci':'b'} untuk TWK/TIU/SKB, atau bobot unik 1..5 {'a':5,'b':3,'c':4,'d':1,'e':2} untuk TKP\n"
-            "- pembahasan: penjelasan logis dan ringkas (jika artikel hanya menulis kunci tanpa pembahasan panjang, buatkan pembahasan akademis yang jelas dan akurat)\n"
-            "- quality_score: skor kualitas 0-100\n"
-            "- key_explanation_conflict: boolean (true jika kunci bertentangan dengan pembahasan)\n"
-            "Jika tidak ada soal valid di teks, balas [].\n\nTEKS ARTIKEL:\n"
-            + chunk
-        )
-
+        prompt = build_extraction_prompt(chunk, mode=mode, meta=meta)
+        chunks_used += 1
         chunk_done = False
+
         for model_name in candidate_models[candidate_models.index(active_model) :]:
             for attempt in range(3):
                 try:
@@ -461,19 +703,19 @@ def format_with_gemini_batches(raw_text: str) -> tuple[list[dict], bool]:
                     if "404" in err_str or "NOT_FOUND" in err_str:
                         print(f"[WARN] Model {model_name} tidak tersedia (404), beralih ke model fallback...")
                         break
-                    wait_sec = 6 * (attempt + 1)
+                    wait_sec = 8 * (attempt + 1) if "429" in err_str else 5 * (attempt + 1)
                     print(f"[WARN] Gemini ({model_name}) chunk {idx} gagal ({attempt + 1}/3): {exc}. Menunggu {wait_sec}d...")
                     time.sleep(wait_sec)
             if chunk_done:
                 break
 
-        time.sleep(3)
+        time.sleep(2.5)
 
-    return all_parsed, any_success
+    return all_parsed, any_success, chunks_used
 
 
 def push_to_supabase_staging(items: list[dict]) -> None:
-    """Strict Append-Only ke tabel Supabase `question_staging` (resolution=ignore-duplicates)."""
+    """Strict Append-Only ke tabel Supabase `question_staging` per batch 100 baris (resolution=ignore-duplicates)."""
     if not items:
         return
 
@@ -505,22 +747,27 @@ def push_to_supabase_staging(items: list[dict]) -> None:
         for it in items
     ]
 
-    try:
-        resp = requests.post(
-            f"{supa_url}/rest/v1/question_staging?on_conflict=hash_teks",
-            headers={
-                "apikey": supa_key,
-                "Authorization": f"Bearer {supa_key}",
-                "Content-Type": "application/json",
-                "Prefer": "resolution=ignore-duplicates,return=minimal",
-            },
-            json=payloads,
-            timeout=25,
-        )
-        resp.raise_for_status()
-        print(f"[OK] {len(payloads)} soal baru masuk ke Supabase `question_staging` (Strict Append-Only).")
-    except requests.RequestException as exc:
-        print(f"[ERROR] Gagal menulis ke Supabase question_staging: {exc}")
+    total_sent = 0
+    for start in range(0, len(payloads), 100):
+        chunk = payloads[start : start + 100]
+        try:
+            resp = requests.post(
+                f"{supa_url}/rest/v1/question_staging?on_conflict=hash_teks",
+                headers={
+                    "apikey": supa_key,
+                    "Authorization": f"Bearer {supa_key}",
+                    "Content-Type": "application/json",
+                    "Prefer": "resolution=ignore-duplicates,return=minimal",
+                },
+                json=chunk,
+                timeout=30,
+            )
+            resp.raise_for_status()
+            total_sent += len(chunk)
+        except requests.RequestException as exc:
+            print(f"[ERROR] Gagal menulis batch {start}-{start + len(chunk)} ke Supabase question_staging: {exc}")
+
+    print(f"[OK] {total_sent}/{len(payloads)} soal baru masuk ke Supabase `question_staging` (Strict Append-Only).")
 
 
 def push_to_google_sheets(items: list[dict]) -> None:
@@ -567,64 +814,146 @@ def push_to_google_sheets(items: list[dict]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="AmbisinASN Daily Question Crawler & Cleaner")
+    parser = argparse.ArgumentParser(description="AmbisinASN High-Volume Gap-Driven Crawler & PDF Harvester")
     parser.add_argument("--dry-run", action="store_true", help="Simpan hasil ke dry_run_output.json tanpa upload")
     parser.add_argument("--replay-from", type=str, default=None, help="Proses ulang file teks mentah dari snapshot")
     args = parser.parse_args()
 
+    # Tarik existing live & staging di awal agar Gap Analyzer bisa mengurutkan prioritas sumber!
+    live_rows = fetch_supabase_table_for_dedup("questions", "&is_active=eq.true")
+    staging_rows = fetch_supabase_table_for_dedup("question_staging")
+    sheet_rows = fetch_existing_from_staging_sheet()
+    existing_questions = live_rows + staging_rows + sheet_rows
+    gap_counts = compute_gap_priority_map(live_rows)
+
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     snapshot_dir = RAW_CACHE_DIR / today_str
-    raw_documents: list[tuple[str, str]] = []
+    # Tuple: (source_name, doc_url, raw_text, ai_mode, ai_meta)
+    raw_documents: list[tuple[str, str, str, str, dict]] = []
 
     logs = load_json(CRAWL_LOGS_FILE, {}) if not args.replay_from else {}
     if args.replay_from:
         replay_dir = Path(args.replay_from)
         for txt_file in sorted(replay_dir.glob("*.txt")):
-            raw_documents.append((str(txt_file), txt_file.read_text(encoding="utf-8")))
+            raw_documents.append(("replay", str(txt_file), txt_file.read_text(encoding="utf-8"), "extract", {}))
         print(f"[REPLAY] Memuat {len(raw_documents)} dokumen mentah dari {replay_dir}")
     else:
-        sources = load_json(SOURCES_FILE, [])
+        sources = [s for s in load_json(SOURCES_FILE, []) if s.get("enabled")]
+        # Urutkan sumber berdasarkan kategori paling sedikit jumlah soalnya (Gap-Driven!)
+        sources.sort(key=lambda s: gap_counts.get((s.get("priority_tag") or "SKD").upper(), 9999))
+        print("[PRIORITY ORDER] Urutan crawl hari ini:", [f"{s['name']} ({s.get('priority_tag', 'SKD')})" for s in sources])
+
         for src in sources:
-            if not src.get("enabled"):
+            if len(raw_documents) >= MAX_DOCUMENTS_PER_RUN:
+                print(f"[BUDGET] Batas dokumen per eksekusi tercapai ({MAX_DOCUMENTS_PER_RUN} dokumen).")
+                break
+
+            src_name = src["name"]
+            if is_source_in_cooldown(src_name, logs):
                 continue
 
-            if src.get("type") == "tag_index":
+            src_type = src.get("type", "article")
+            if src_type == "tag_index":
                 discovered = discover_article_urls(src, logs)
                 for art_url in discovered:
-                    text = fetch_incremental(art_url, "ONCE", logs, snapshot_dir)
+                    if len(raw_documents) >= MAX_DOCUMENTS_PER_RUN:
+                        break
+                    text, pdf_links = fetch_incremental(
+                        art_url,
+                        "ONCE",
+                        logs,
+                        snapshot_dir,
+                        auto_discover_pdfs=bool(src.get("auto_discover_pdfs")),
+                    )
                     if text:
-                        raw_documents.append((art_url, text))
-                    time.sleep(2)
+                        raw_documents.append((src_name, art_url, text, "extract", {}))
+                    for pdf_link in pdf_links:
+                        if len(raw_documents) >= MAX_DOCUMENTS_PER_RUN:
+                            break
+                        pdf_text = fetch_pdf_incremental(pdf_link, "ONCE", logs, snapshot_dir, max_pages=20)
+                        if pdf_text:
+                            raw_documents.append((src_name, pdf_link, pdf_text, "extract", {}))
+                    time.sleep(1.5)
+
+            elif src_type in ("pdf_url", "official_doc"):
+                pdf_text = fetch_pdf_incremental(
+                    src["url"],
+                    src.get("frequency", "ONCE"),
+                    logs,
+                    snapshot_dir,
+                    max_pages=int(src.get("max_pages_pdf", 25)),
+                )
+                if pdf_text:
+                    ai_mode = "official_doc" if src_type == "official_doc" else "extract"
+                    raw_documents.append((src_name, src["url"], pdf_text, ai_mode, src))
+                time.sleep(1.5)
+
             else:
                 art_url = src["url"]
-                text = fetch_incremental(art_url, src.get("frequency", "DAILY"), logs, snapshot_dir)
+                text, pdf_links = fetch_incremental(
+                    art_url,
+                    src.get("frequency", "DAILY"),
+                    logs,
+                    snapshot_dir,
+                    auto_discover_pdfs=bool(src.get("auto_discover_pdfs")),
+                )
                 if text:
-                    raw_documents.append((art_url, text))
-                time.sleep(2)
+                    raw_documents.append((src_name, art_url, text, "extract", {}))
+                for pdf_link in pdf_links:
+                    if len(raw_documents) >= MAX_DOCUMENTS_PER_RUN:
+                        break
+                    pdf_text = fetch_pdf_incremental(pdf_link, "ONCE", logs, snapshot_dir, max_pages=20)
+                    if pdf_text:
+                        raw_documents.append((src_name, pdf_link, pdf_text, "extract", {}))
+                time.sleep(1.5)
 
     validated_items: list[dict] = []
     rejected_stats: dict[str, int] = {}
-    for src_url, raw_text in raw_documents:
-        extracted, ai_ok = format_with_gemini_batches(raw_text)
-        # Jika AI gagal total (misal 404/429), batalkan penandaan selesai di crawl_logs agar dicoba ulang besok
+    yield_per_source: dict[str, int] = {}
+    remaining_chunks = MAX_AI_CHUNKS_PER_RUN
+
+    for src_name, src_url, raw_text, ai_mode, ai_meta in raw_documents:
+        if remaining_chunks <= 0:
+            print(f"[AI BUDGET] Batas {MAX_AI_CHUNKS_PER_RUN} AI chunks tercapai; sisa dokumen akan diambil di run berikutnya.")
+            if not args.replay_from and src_url in logs:
+                logs.pop(src_url, None)
+            continue
+
+        extracted, ai_ok, used = format_with_gemini_batches(
+            raw_text,
+            remaining_chunk_budget=remaining_chunks,
+            mode=ai_mode,
+            meta=ai_meta,
+        )
+        remaining_chunks -= used
+
         if not ai_ok and not args.replay_from and src_url in logs:
             logs.pop(src_url, None)
             continue
+
+        doc_valid = 0
         for raw_item in extracted:
             ok, reason, clean_item = sanitize_and_validate_item(raw_item, source_url=src_url)
             if ok:
                 validated_items.append(clean_item)
+                doc_valid += 1
             else:
                 rejected_stats[reason] = rejected_stats.get(reason, 0) + 1
+        yield_per_source[src_name] = yield_per_source.get(src_name, 0) + doc_valid
 
     if not args.replay_from:
+        for src_name, cnt in yield_per_source.items():
+            update_source_yield_stats(src_name, cnt, logs)
         save_json(CRAWL_LOGS_FILE, logs)
+
     if rejected_stats:
         print(f"[QUALITY GATE] Ringkasan ditolak: {rejected_stats}")
 
-    existing_questions = fetch_existing_from_supabase() + fetch_existing_from_staging_sheet()
     final_items = check_duplicates(validated_items, existing_questions)
-    print(f"[SUMMARY] Total dokumen diproses: {len(raw_documents)} | Soal baru lolos Quality Gate & Dedup: {len(final_items)}")
+    print(
+        f"[SUMMARY] Dokumen diproses: {len(raw_documents)} | AI chunks terpakai: {MAX_AI_CHUNKS_PER_RUN - remaining_chunks}/{MAX_AI_CHUNKS_PER_RUN} "
+        f"| Lolos Quality Gate: {len(validated_items)} | Lolos Dedup (Baru -> Staging): {len(final_items)}"
+    )
 
     if args.dry_run:
         save_json(DRY_RUN_OUTPUT, final_items)

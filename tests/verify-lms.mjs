@@ -141,4 +141,32 @@ for (const rel of [
   assert.ok(fs.existsSync(full) && fs.statSync(full).size > 200, `File ${rel} wajib ada dan terisi lengkap`);
 }
 
-console.log(`✅ Semua pengujian & security regression test lulus! (${questions.length} soal, ${rules.length} rule formasi, XSS/SQL/PG guards aktif).`);
+// 10. Verifikasi High-Volume Gap-Driven Crawler + PDF Harvester + Frontend Import/Redundancy
+const sourcesJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'crawler', 'sources.json'), 'utf8'));
+const enabledSources = sourcesJson.filter(s => s.enabled);
+assert.ok(enabledSources.length >= 8, `Harus ada minimal 8 sumber aktif volume besar, ditemukan ${enabledSources.length}`);
+const totalArticleCap = enabledSources.reduce((acc, s) => acc + (s.max_new_articles_per_run || 0), 0);
+assert.ok(totalArticleCap >= 40, `Kapasitas tarikan mentah per run harus >= 40 artikel, sekarang ${totalArticleCap}`);
+for (const s of enabledSources) {
+  assert.ok(s.priority_tag, `Sumber ${s.name} wajib punya priority_tag untuk Gap-Driven Crawler`);
+  assert.ok(s.exclude_pattern, `Sumber ${s.name} wajib punya exclude_pattern anti-berita`);
+}
+
+const crawlerPy = fs.readFileSync(path.join(rootDir, 'crawler', 'main.py'), 'utf8');
+for (const fn of ['compute_gap_priority_map', 'fetch_pdf_incremental', 'SCAN_ONLY_PDF', 'looks_like_question_page', 'is_source_in_cooldown', 'official_doc']) {
+  assert.ok(crawlerPy.includes(fn), `crawler/main.py wajib memuat ${fn}`);
+}
+const reqTxt = fs.readFileSync(path.join(rootDir, 'crawler', 'requirements.txt'), 'utf8');
+assert.ok(reqTxt.includes('pypdf'), 'crawler/requirements.txt wajib menyertakan pypdf');
+
+const schemaSql2 = fs.readFileSync(path.join(rootDir, 'supabase', 'schema.sql'), 'utf8');
+assert.ok(schemaSql2.includes('check_question_redundancy'), 'schema.sql wajib punya RPC check_question_redundancy');
+assert.ok(schemaSql2.includes('submit_user_questions_to_staging'), 'schema.sql wajib punya RPC submit_user_questions_to_staging');
+assert.ok(schemaSql2.includes('REVOKE EXECUTE ON FUNCTION public.submit_user_questions_to_staging(JSONB) FROM anon'), 'submit_user_questions_to_staging wajib direvoke dari anon');
+
+const appJsSrc = fs.readFileSync(path.join(rootDir, 'frontend', 'app.js'), 'utf8');
+for (const sym of ['openImportModal', 'ensurePdfJsLoaded', 'parseRawQuestionsInput', 'runRedundancyCheck', 'submitCheckedImportQuestions']) {
+  assert.ok(appJsSrc.includes(sym), `frontend/app.js wajib memuat ${sym}`);
+}
+
+console.log(`✅ Semua pengujian & security regression test lulus! (${questions.length} soal, ${rules.length} rule formasi, ${enabledSources.length} sumber crawler aktif [cap ${totalArticleCap} art/run], PDF+Redundancy RPC aktif).`);

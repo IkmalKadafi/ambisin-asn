@@ -819,3 +819,281 @@ END;
 $$;
 
 REVOKE EXECUTE ON FUNCTION public.publish_approved_staging() FROM PUBLIC, anon, authenticated;
+
+
+-- ============================================================================
+-- 8. PG_TRGM + CEK REDUNDANSI INSTAN + USER UPLOAD KE QUESTION_STAGING
+-- ============================================================================
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
+
+CREATE OR REPLACE FUNCTION public.normalize_question_text(p_text TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+SET search_path = public, extensions
+AS $$
+    SELECT trim(
+        regexp_replace(
+            regexp_replace(
+                lower(regexp_replace(COALESCE(p_text, ''), '^\s*\d+[\.\)]\s*', '')),
+                '[^a-z0-9\s]',
+                ' ',
+                'g'
+            ),
+            '\s+',
+            ' ',
+            'g'
+        )
+    );
+$$;
+
+CREATE INDEX IF NOT EXISTS idx_questions_pertanyaan_trgm
+    ON public.questions USING gin (pertanyaan extensions.gin_trgm_ops);
+
+CREATE INDEX IF NOT EXISTS idx_staging_pertanyaan_trgm
+    ON public.question_staging USING gin (pertanyaan extensions.gin_trgm_ops);
+
+CREATE OR REPLACE FUNCTION public.check_question_redundancy(p_texts TEXT[])
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+    v_results JSONB := '[]'::JSONB;
+    v_idx INT;
+    v_raw TEXT;
+    v_norm TEXT;
+    v_hash TEXT;
+    v_exists_live BOOLEAN;
+    v_exists_staging BOOLEAN;
+    v_sim_live REAL;
+    v_sim_staging REAL;
+    v_best_sim REAL;
+    v_status TEXT;
+    v_matched_in TEXT;
+    v_seen_hashes TEXT[] := ARRAY[]::TEXT[];
+    v_limit INT;
+BEGIN
+    IF p_texts IS NULL OR array_length(p_texts, 1) IS NULL THEN
+        RETURN '[]'::JSONB;
+    END IF;
+
+    v_limit := LEAST(array_length(p_texts, 1), 100);
+
+    FOR v_idx IN 1..v_limit LOOP
+        v_raw := LEFT(COALESCE(p_texts[v_idx], ''), 1500);
+        v_norm := public.normalize_question_text(v_raw);
+
+        IF length(v_norm) < 12 THEN
+            v_results := v_results || jsonb_build_object(
+                'idx', v_idx - 1,
+                'status', 'INVALID',
+                'similarity', 0,
+                'matched_in', NULL
+            );
+            CONTINUE;
+        END IF;
+
+        v_hash := encode(extensions.digest(convert_to(v_norm, 'UTF8'), 'sha256'), 'hex');
+
+        IF v_hash = ANY(v_seen_hashes) THEN
+            v_results := v_results || jsonb_build_object(
+                'idx', v_idx - 1,
+                'status', 'DUPLICATE',
+                'similarity', 1.0,
+                'matched_in', 'intra_batch'
+            );
+            CONTINUE;
+        END IF;
+        v_seen_hashes := array_append(v_seen_hashes, v_hash);
+
+        SELECT EXISTS (SELECT 1 FROM public.questions WHERE hash_teks = v_hash) INTO v_exists_live;
+        SELECT EXISTS (SELECT 1 FROM public.question_staging WHERE hash_teks = v_hash) INTO v_exists_staging;
+
+        IF v_exists_live THEN
+            v_status := 'DUPLICATE';
+            v_best_sim := 1.0;
+            v_matched_in := 'bank_soal';
+        ELSIF v_exists_staging THEN
+            v_status := 'DUPLICATE';
+            v_best_sim := 1.0;
+            v_matched_in := 'staging';
+        ELSE
+            SELECT COALESCE(MAX(extensions.similarity(public.normalize_question_text(q.pertanyaan), v_norm)), 0)
+            INTO v_sim_live
+            FROM public.questions q
+            WHERE q.is_active = TRUE;
+
+            SELECT COALESCE(MAX(extensions.similarity(public.normalize_question_text(s.pertanyaan), v_norm)), 0)
+            INTO v_sim_staging
+            FROM public.question_staging s;
+
+            IF v_sim_live >= v_sim_staging THEN
+                v_best_sim := ROUND(v_sim_live::numeric, 2)::real;
+                v_matched_in := CASE WHEN v_sim_live >= 0.72 THEN 'bank_soal' ELSE NULL END;
+            ELSE
+                v_best_sim := ROUND(v_sim_staging::numeric, 2)::real;
+                v_matched_in := CASE WHEN v_sim_staging >= 0.72 THEN 'staging' ELSE NULL END;
+            END IF;
+
+            IF v_best_sim >= 0.92 THEN
+                v_status := 'DUPLICATE';
+            ELSIF v_best_sim >= 0.72 THEN
+                v_status := 'SIMILAR';
+            ELSE
+                v_status := 'NEW';
+            END IF;
+        END IF;
+
+        v_results := v_results || jsonb_build_object(
+            'idx', v_idx - 1,
+            'status', v_status,
+            'similarity', v_best_sim,
+            'matched_in', v_matched_in
+        );
+    END LOOP;
+
+    RETURN v_results;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.submit_user_questions_to_staging(p_items JSONB)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+    v_user_id UUID := auth.uid();
+    v_daily_count INT;
+    v_remaining INT;
+    v_item JSONB;
+    v_pertanyaan TEXT;
+    v_pembahasan TEXT;
+    v_tahap tahap_enum;
+    v_kategori TEXT;
+    v_sub_kategori TEXT;
+    v_kesulitan kesulitan_enum;
+    v_opsi JSONB;
+    v_kunci JSONB;
+    v_norm TEXT;
+    v_hash TEXT;
+    v_sim REAL;
+    v_status TEXT;
+    v_inserted INT := 0;
+    v_skipped_dup INT := 0;
+    v_skipped_invalid INT := 0;
+    v_row_count INT;
+    v_source_tag TEXT;
+BEGIN
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Login diperlukan untuk mengirim soal ke antrean kurasi staging.';
+    END IF;
+
+    IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' THEN
+        RAISE EXCEPTION 'Format daftar soal tidak valid.';
+    END IF;
+
+    v_source_tag := 'user-upload:' || v_user_id::text;
+
+    SELECT COUNT(*) INTO v_daily_count
+    FROM public.question_staging
+    WHERE source_url = v_source_tag
+      AND created_at > NOW() - INTERVAL '24 hours';
+
+    v_remaining := GREATEST(0, 50 - v_daily_count);
+    IF v_remaining = 0 THEN
+        RAISE EXCEPTION 'Batas harian tercapai (maksimal 50 soal per 24 jam per akun).';
+    END IF;
+
+    FOR v_item IN SELECT value FROM jsonb_array_elements(p_items) LIMIT v_remaining LOOP
+        v_pertanyaan := trim(COALESCE(v_item->>'pertanyaan', ''));
+        v_pembahasan := trim(COALESCE(v_item->>'pembahasan', ''));
+        v_kategori := trim(COALESCE(v_item->>'kategori', 'TWK'));
+        v_sub_kategori := COALESCE(NULLIF(trim(v_item->>'sub_kategori'), ''), 'Umum');
+        v_opsi := v_item->'opsi_json';
+        v_kunci := v_item->'kunci_atau_bobot_json';
+
+        BEGIN
+            v_tahap := UPPER(COALESCE(v_item->>'tahap', 'SKD'))::tahap_enum;
+        EXCEPTION WHEN OTHERS THEN
+            v_tahap := 'SKD';
+        END;
+
+        BEGIN
+            v_kesulitan := INITCAP(COALESCE(v_item->>'kesulitan', 'Sedang'))::kesulitan_enum;
+        EXCEPTION WHEN OTHERS THEN
+            v_kesulitan := 'Sedang';
+        END;
+
+        IF length(v_pertanyaan) < 15
+           OR length(v_pembahasan) < 5
+           OR v_opsi IS NULL OR jsonb_typeof(v_opsi) <> 'array' OR jsonb_array_length(v_opsi) <> 5
+           OR v_kunci IS NULL OR jsonb_typeof(v_kunci) <> 'object'
+        THEN
+            v_skipped_invalid := v_skipped_invalid + 1;
+            CONTINUE;
+        END IF;
+
+        v_norm := public.normalize_question_text(v_pertanyaan);
+        v_hash := encode(extensions.digest(convert_to(v_norm, 'UTF8'), 'sha256'), 'hex');
+
+        IF EXISTS (SELECT 1 FROM public.questions WHERE hash_teks = v_hash)
+           OR EXISTS (SELECT 1 FROM public.question_staging WHERE hash_teks = v_hash)
+        THEN
+            v_skipped_dup := v_skipped_dup + 1;
+            CONTINUE;
+        END IF;
+
+        SELECT GREATEST(
+            COALESCE((SELECT MAX(extensions.similarity(public.normalize_question_text(q.pertanyaan), v_norm)) FROM public.questions q WHERE q.is_active = TRUE), 0),
+            COALESCE((SELECT MAX(extensions.similarity(public.normalize_question_text(s.pertanyaan), v_norm)) FROM public.question_staging s), 0)
+        ) INTO v_sim;
+
+        v_status := CASE WHEN v_sim >= 0.78 THEN 'DUPLICATE_SUSPECT' ELSE 'PENDING' END;
+
+        INSERT INTO public.question_staging (
+            status, hash_teks, tahap, kategori, sub_kategori, kesulitan,
+            tahun_edisi, target_instansi, pertanyaan, opsi_json,
+            kunci_atau_bobot_json, pembahasan, quality_score, similar_to_id, source_url
+        )
+        VALUES (
+            v_status,
+            v_hash,
+            v_tahap,
+            v_kategori,
+            v_sub_kategori,
+            v_kesulitan,
+            COALESCE(NULLIF((v_item->>'tahun_edisi')::INT, 0), 2026),
+            NULLIF(trim(COALESCE(v_item->>'target_instansi', '')), ''),
+            v_pertanyaan,
+            v_opsi,
+            v_kunci,
+            v_pembahasan,
+            75,
+            CASE WHEN v_sim >= 0.72 THEN 'sim:' || ROUND((v_sim * 100)::numeric, 0)::text || '%' ELSE NULL END,
+            v_source_tag
+        )
+        ON CONFLICT (hash_teks) DO NOTHING;
+
+        GET DIAGNOSTICS v_row_count = ROW_COUNT;
+        IF v_row_count > 0 THEN
+            v_inserted := v_inserted + 1;
+        ELSE
+            v_skipped_dup := v_skipped_dup + 1;
+        END IF;
+    END LOOP;
+
+    RETURN jsonb_build_object(
+        'inserted', v_inserted,
+        'skipped_duplicate', v_skipped_dup,
+        'skipped_invalid', v_skipped_invalid,
+        'daily_remaining', GREATEST(0, v_remaining - v_inserted)
+    );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.check_question_redundancy(TEXT[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.submit_user_questions_to_staging(JSONB) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.submit_user_questions_to_staging(JSONB) FROM anon;

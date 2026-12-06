@@ -1323,6 +1323,9 @@ const App = {
                 Cari dan latih soal secara bebas berdasarkan tahap, kategori, sub-kategori, tingkat kesulitan, edisi tahun, dan status pengerjaan.
               </p>
             </div>
+            <button onclick="App.openImportModal()" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-sm flex items-center gap-1.5">
+              <span>+ Upload PDF / Cek Redundansi Soal</span>
+            </button>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
@@ -2133,6 +2136,354 @@ const App = {
       localStorage.setItem('cpns_demo_reports', JSON.stringify(reports));
     }
     this.toast('Laporan soal berhasil dikirim ke antrean review admin!', 'success');
+  },
+
+  // ==========================================================================
+  // 5. IMPORT PDF / TEKS SOAL & CEK REDUNDANSI INSTAN (CLIENT-SIDE PDF.JS + RPC)
+  // ==========================================================================
+  async ensurePdfJsLoaded() {
+    if (window.pdfjsLib) return window.pdfjsLib;
+    await new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('Gagal memuat pustaka pembaca PDF (pdf.js).'));
+      document.head.appendChild(s);
+    });
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    return window.pdfjsLib;
+  },
+
+  openImportModal() {
+    this._importItems = [];
+    const existing = document.getElementById('import-modal');
+    if (existing) existing.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'import-modal';
+    modal.className = 'fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto';
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-4">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-extrabold text-slate-900">Import PDF / Teks Soal &amp; Cek Redundansi</h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Upload file PDF latihan/modul CPNS (diproses lokal di browser, Rp 0 beban server) atau tempel teks soal. Sistem otomatis mendeteksi soal <strong>Baru vs Mirip vs Duplikat</strong> sebelum dikirim ke antrean kurasi <code>question_staging</code>.
+            </p>
+          </div>
+          <button onclick="document.getElementById('import-modal')?.remove()" class="text-slate-400 hover:text-slate-700 font-bold text-lg px-2">&times;</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">Default Tahap</label>
+            <select id="imp-tahap" onchange="App.syncImportKategori()" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
+              <option value="SKD">SKD</option>
+              <option value="SKB">SKB</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">Default Kategori / Jabatan</label>
+            <select id="imp-kategori" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
+              <option value="TWK">TWK</option>
+              <option value="TIU">TIU</option>
+              <option value="TKP">TKP</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-600 mb-1">Default Sub-Kategori</label>
+            <input id="imp-subkat" type="text" value="Umum" placeholder="Misal: Pilar Negara / Silogisme" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs bg-white" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold cursor-pointer hover:bg-indigo-100">
+            Pilih File PDF / JSON
+            <input id="imp-file" type="file" accept=".pdf,.json,.txt" onchange="App.handleImportFile(event)" class="hidden" />
+          </label>
+          <span id="imp-file-status" class="text-xs text-slate-500">Mendukung .PDF (maks 25 hal, bukan scan gambar), .JSON, atau tempel teks langsung di bawah.</span>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Teks Soal / JSON (Format: <code>1. Pertanyaan ... A. ... B. ... C. ... D. ... E. ... Kunci: B Pembahasan: ...</code>)</label>
+          <textarea id="imp-raw-text" rows="7" placeholder="1. Contoh pertanyaan TWK tentang Pancasila...&#10;A. Opsi pertama&#10;B. Opsi kedua&#10;C. Opsi ketiga&#10;D. Opsi keempat&#10;E. Opsi kelima&#10;Kunci: B&#10;Pembahasan: Penjelasan singkat dan akurat..." class="w-full p-3 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <button onclick="App.runRedundancyCheck()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700">
+            1. Ekstrak &amp; Cek Redundansi ke Database
+          </button>
+          <button id="imp-submit-btn" onclick="App.submitCheckedImportQuestions()" disabled class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed">
+            2. Kirim Soal Baru ke Antrean Staging
+          </button>
+        </div>
+
+        <div id="imp-results" class="space-y-3"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  },
+
+  syncImportKategori() {
+    const tahap = document.getElementById('imp-tahap')?.value || 'SKD';
+    const sel = document.getElementById('imp-kategori');
+    if (!sel) return;
+    const opts = tahap === 'SKD'
+      ? ['TWK', 'TIU', 'TKP']
+      : ['Pranata Komputer', 'Analis Kebijakan', 'Auditor', 'Tenaga Kesehatan', 'Guru / Pendidik', 'Analis Hukum'];
+    sel.innerHTML = opts.map(o => `<option value="${this.escapeHtml(o)}">${this.escapeHtml(o)}</option>`).join('');
+  },
+
+  async handleImportFile(event) {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+    const statusEl = document.getElementById('imp-file-status');
+    const textEl = document.getElementById('imp-raw-text');
+    if (!statusEl || !textEl) return;
+
+    if (file.size > 12 * 1024 * 1024) {
+      statusEl.textContent = 'Ukuran file terlalu besar (maksimal 12 MB).';
+      this.toast('File maksimal 12 MB.', 'warn');
+      return;
+    }
+
+    const nameLower = file.name.toLowerCase();
+    if (nameLower.endsWith('.json') || nameLower.endsWith('.txt')) {
+      textEl.value = await file.text();
+      statusEl.textContent = `Berhasil memuat ${file.name} (${textEl.value.length.toLocaleString()} karakter). Klik tombol Cek Redundansi.`;
+      return;
+    }
+
+    if (nameLower.endsWith('.pdf')) {
+      statusEl.textContent = 'Membaca teks PDF secara lokal di browser...';
+      try {
+        const pdfjs = await this.ensurePdfJsLoaded();
+        const buf = await file.arrayBuffer();
+        const pdf = await pdfjs.getDocument({ data: buf }).promise;
+        const maxPages = Math.min(pdf.numPages, 25);
+        let fullText = '';
+        let sampleChars = 0;
+
+        for (let p = 1; p <= maxPages; p++) {
+          const page = await pdf.getPage(p);
+          const content = await page.getTextContent();
+          const pageStr = content.items.map(it => it.str).join(' ').replace(/\s+/g, ' ');
+          if (p <= 3) sampleChars += pageStr.trim().length;
+          fullText += pageStr + '\n\n';
+        }
+
+        if (sampleChars < 120) {
+          statusEl.textContent = 'PDF terdeteksi hasil scan gambar (teks kosong). Gunakan PDF berbasis teks atau tempel teks soal.';
+          this.toast('PDF ini berupa scan gambar tanpa lapisan teks.', 'warn');
+          return;
+        }
+
+        textEl.value = fullText.trim();
+        statusEl.textContent = `PDF berhasil diekstrak (${maxPages}/${pdf.numPages} hal, ${textEl.value.length.toLocaleString()} karakter). Klik Cek Redundansi.`;
+      } catch (err) {
+        statusEl.textContent = 'Gagal membaca PDF: ' + err.message;
+        this.toast('Gagal membaca PDF.', 'warn');
+      }
+    }
+  },
+
+  parseRawQuestionsInput(raw, defaults) {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) return [];
+
+    // Mode 1: JSON array langsung
+    if (trimmed.startsWith('[')) {
+      try {
+        const arr = JSON.parse(trimmed);
+        if (Array.isArray(arr)) {
+          return arr.filter(x => x && x.pertanyaan && Array.isArray(x.opsi_json) && x.opsi_json.length === 5).map(x => ({
+            tahap: (x.tahap || defaults.tahap || 'SKD').toUpperCase(),
+            kategori: x.kategori || defaults.kategori || 'TWK',
+            sub_kategori: x.sub_kategori || defaults.sub_kategori || 'Umum',
+            kesulitan: x.kesulitan || 'Sedang',
+            tahun_edisi: Number(x.tahun_edisi) || 2026,
+            target_instansi: x.target_instansi || '',
+            pertanyaan: String(x.pertanyaan).trim(),
+            opsi_json: x.opsi_json,
+            kunci_atau_bobot_json: x.kunci_atau_bobot_json || x.kunci_atau_bobot || { kunci: 'a' },
+            pembahasan: String(x.pembahasan || 'Pembahasan dari kontribusi dokumen.').trim()
+          }));
+        }
+      } catch (_) { /* lanjut parser teks */ }
+    }
+
+    // Mode 2: Teks bernomor (1. ... A. ... B. ... C. ... D. ... E. ... Kunci: X Pembahasan: ...)
+    const normalized = trimmed.replace(/\r\n/g, '\n').replace(/\s+(?=[A-Ea-e][\.\)]\s)/g, '\n');
+    const blocks = normalized.split(/(?:^|\n)(?:Soal\s+)?\d{1,3}[\.\)]\s+/i).filter(b => b.trim().length > 25);
+    const items = [];
+
+    for (const block of blocks) {
+      const optRegex = /(?:^|\n)\s*([A-Ea-e])[\.\)]\s+([\s\S]*?)(?=(?:\n\s*[A-Ea-e][\.\)]\s+|\n\s*(?:Kunci|Jawaban|Pembahasan)\b|$))/gi;
+      const opts = [];
+      let firstOptIndex = -1;
+      let m;
+      while ((m = optRegex.exec(block)) !== null) {
+        if (firstOptIndex === -1) firstOptIndex = m.index;
+        const oid = m[1].toLowerCase();
+        const otxt = m[2].replace(/\s+/g, ' ').trim();
+        if (otxt && !opts.some(o => o.id === oid)) {
+          opts.push({ id: oid, text: otxt });
+        }
+      }
+      if (firstOptIndex < 15 || opts.length !== 5) continue;
+
+      const pertanyaan = block.slice(0, firstOptIndex).replace(/\s+/g, ' ').trim();
+      const keyMatch = block.match(/(?:Kunci(?:\s+Jawaban)?|Jawaban)\s*[:\-]?\s*([A-Ea-e])\b/i);
+      const expMatch = block.match(/Pembahasan\s*[:\-]?\s*([\s\S]+)$/i);
+      const kunciHuruf = keyMatch ? keyMatch[1].toLowerCase() : 'a';
+      const pembahasan = expMatch
+        ? expMatch[1].replace(/\s+/g, ' ').trim()
+        : `Kunci jawaban: ${kunciHuruf.toUpperCase()} (perlu lengkapi pembahasan saat review staging).`;
+
+      const kunciObj = defaults.kategori === 'TKP'
+        ? { a: 5, b: 4, c: 3, d: 2, e: 1 }
+        : { kunci: kunciHuruf };
+
+      items.push({
+        tahap: defaults.tahap,
+        kategori: defaults.kategori,
+        sub_kategori: defaults.sub_kategori,
+        kesulitan: 'Sedang',
+        tahun_edisi: 2026,
+        target_instansi: '',
+        pertanyaan,
+        opsi_json: opts,
+        kunci_atau_bobot_json: kunciObj,
+        pembahasan
+      });
+    }
+    return items.slice(0, 100);
+  },
+
+  async runRedundancyCheck() {
+    const raw = document.getElementById('imp-raw-text')?.value || '';
+    const defaults = {
+      tahap: document.getElementById('imp-tahap')?.value || 'SKD',
+      kategori: document.getElementById('imp-kategori')?.value || 'TWK',
+      sub_kategori: (document.getElementById('imp-subkat')?.value || 'Umum').trim() || 'Umum'
+    };
+    const resEl = document.getElementById('imp-results');
+    const submitBtn = document.getElementById('imp-submit-btn');
+    if (!resEl) return;
+
+    const parsed = this.parseRawQuestionsInput(raw, defaults);
+    if (parsed.length === 0) {
+      resEl.innerHTML = `<div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+        Tidak ditemukan butir soal lengkap (5 opsi A–E). Pastikan format soal memiliki nomor urut dan opsi <code>A.</code> sampai <code>E.</code>, atau gunakan format JSON array.
+      </div>`;
+      if (submitBtn) submitBtn.disabled = true;
+      return;
+    }
+
+    resEl.innerHTML = `<div class="text-xs text-slate-500 py-3">Memeriksa redundansi ${parsed.length} soal terhadap Bank Soal &amp; Staging...</div>`;
+
+    let checks = [];
+    if (!this.isDemo && this.supabase) {
+      const { data, error } = await this.supabase.rpc('check_question_redundancy', {
+        p_texts: parsed.map(it => it.pertanyaan)
+      });
+      if (error) {
+        resEl.innerHTML = `<div class="p-3 rounded-xl bg-rose-50 text-xs text-rose-700">Gagal cek redundansi: ${this.escapeHtml(error.message)}</div>`;
+        return;
+      }
+      checks = Array.isArray(data) ? data : [];
+    } else {
+      // Fallback cek redundansi lokal di Mode Demo
+      const existingNorms = (window.DEMO_QUESTIONS || []).map(q => q.pertanyaan.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim());
+      checks = parsed.map((it, idx) => {
+        const n = it.pertanyaan.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
+        const isExact = existingNorms.includes(n);
+        return { idx, status: isExact ? 'DUPLICATE' : 'NEW', similarity: isExact ? 1 : 0, matched_in: isExact ? 'bank_soal' : null };
+      });
+    }
+
+    this._importItems = parsed.map((it, idx) => {
+      const c = checks.find(x => x.idx === idx) || { status: 'NEW', similarity: 0, matched_in: null };
+      return { ...it, _check: c, _selected: c.status === 'NEW' };
+    });
+
+    const nNew = this._importItems.filter(x => x._check.status === 'NEW').length;
+    const nSim = this._importItems.filter(x => x._check.status === 'SIMILAR').length;
+    const nDup = this._importItems.filter(x => x._check.status === 'DUPLICATE').length;
+
+    if (submitBtn) submitBtn.disabled = nNew === 0;
+
+    resEl.innerHTML = `
+      <div class="flex flex-wrap gap-2 text-xs font-bold">
+        <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">Baru (Unik): ${nNew}</span>
+        <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800">Mirip / Potensi Redundan: ${nSim}</span>
+        <span class="px-3 py-1 rounded-full bg-rose-100 text-rose-800">Duplikat Persis: ${nDup}</span>
+      </div>
+      <div class="space-y-2 max-h-60 overflow-y-auto pr-1">
+        ${this._importItems.map((it, i) => {
+          const st = it._check.status;
+          const badge = st === 'NEW'
+            ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold text-[10px]">BARU</span>`
+            : st === 'SIMILAR'
+              ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">MIRIP ${Math.round((it._check.similarity || 0) * 100)}% (${this.escapeHtml(it._check.matched_in || 'db')})</span>`
+              : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold text-[10px]">DUPLIKAT (${this.escapeHtml(it._check.matched_in || 'db')})</span>`;
+          return `
+            <label class="flex items-start gap-2.5 p-2.5 rounded-xl border ${st === 'NEW' ? 'border-emerald-200 bg-emerald-50/30' : 'border-slate-200 bg-slate-50/60'} text-xs cursor-pointer">
+              <input type="checkbox" data-imp-idx="${i}" ${it._selected ? 'checked' : ''} ${st === 'DUPLICATE' ? 'disabled' : ''} onchange="App.toggleImportItem(${i}, this.checked)" class="mt-0.5 rounded" />
+              <div class="flex-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5 mb-0.5">
+                  ${badge}
+                  <span class="text-[11px] font-semibold text-slate-500">${this.escapeHtml(it.tahap)} &bull; ${this.escapeHtml(it.kategori)}</span>
+                </div>
+                <p class="text-slate-800 line-clamp-2">${this.escapeHtml(it.pertanyaan)}</p>
+              </div>
+            </label>
+          `;
+        }).join('')}
+      </div>
+    `;
+  },
+
+  toggleImportItem(idx, checked) {
+    if (this._importItems?.[idx]) {
+      this._importItems[idx]._selected = checked;
+    }
+    const anyChecked = (this._importItems || []).some(x => x._selected);
+    const submitBtn = document.getElementById('imp-submit-btn');
+    if (submitBtn) submitBtn.disabled = !anyChecked;
+  },
+
+  async submitCheckedImportQuestions() {
+    const selected = (this._importItems || []).filter(x => x._selected);
+    if (selected.length === 0) {
+      this.toast('Pilih minimal 1 soal baru untuk dikirim.', 'warn');
+      return;
+    }
+
+    if (this.isDemo) {
+      this.toast(`Mode Demo: ${selected.length} soal baru siap dikirim saat terhubung ke Supabase Live.`, 'info');
+      return;
+    }
+
+    if (!this.user) {
+      this.toast('Silakan login terlebih dahulu untuk mengirim soal ke antrean staging.', 'warn');
+      this.openAuthModal();
+      return;
+    }
+
+    const payload = selected.map(({ _check, _selected, ...clean }) => clean);
+    const { data, error } = await this.supabase.rpc('submit_user_questions_to_staging', { p_items: payload });
+    if (error) {
+      this.toast('Gagal mengirim ke staging: ' + error.message, 'warn');
+      return;
+    }
+
+    this.toast(
+      `Sukses! ${data?.inserted || 0} soal baru masuk antrean review question_staging (duplikat dilewati: ${data?.skipped_duplicate || 0}, sisa kuota hari ini: ${data?.daily_remaining ?? '-'}).`,
+      'success'
+    );
+    document.getElementById('import-modal')?.remove();
   },
 
   recordLocalQuestionAttempt(q, res) {
