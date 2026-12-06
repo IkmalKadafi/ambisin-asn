@@ -39,7 +39,7 @@ const App = {
       const badge = document.getElementById('mode-badge');
       if (badge) {
         badge.textContent = 'Live Cloud';
-        badge.className = 'text-[10px] uppercase tracking-[0.16em] font-bold px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-300/30';
+        badge.className = 'hidden sm:inline-flex text-[10px] uppercase tracking-[0.16em] font-bold px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-300/30 whitespace-nowrap';
       }
 
       const { data: { session } } = await this.supabase.auth.getSession();
@@ -400,11 +400,11 @@ const App = {
 
     const profileBtn = this.profile
       ? `<button onclick="App.openProfileModal(false)" title="Klik untuk ganti formasi/instansi"
-          class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 ring-1 ring-white/15 text-xs font-semibold text-stone-100 max-w-[210px] truncate">
+          class="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 ring-1 ring-white/15 text-xs font-semibold text-stone-100 max-w-[170px] truncate">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
-          <span class="truncate">${this.escapeHtml(this.profile.nama)} &bull; ${this.escapeHtml(this.profile.jabatan)}</span>
+          <span class="truncate">${this.escapeHtml(this.profile.nama)}</span>
          </button>`
-      : `<button onclick="App.openProfileModal(true)" class="px-3.5 py-1.5 rounded-full bg-amber-300/20 ring-1 ring-amber-300/35 text-xs font-semibold text-amber-200 hover:bg-amber-300/30">
+      : `<button onclick="App.openProfileModal(true)" class="hidden sm:inline-flex px-3 py-1.5 rounded-full bg-amber-300/20 ring-1 ring-amber-300/35 text-xs font-semibold text-amber-200 hover:bg-amber-300/30 whitespace-nowrap">
           Atur Formasi
          </button>`;
 
@@ -416,16 +416,16 @@ const App = {
     if (this.user) {
       area.innerHTML = `
         ${profileBtn}
-        <button onclick="App.logout()" class="px-3.5 py-1.5 rounded-full bg-white/10 ring-1 ring-white/15 text-xs font-semibold text-stone-200 hover:bg-white/20">
+        <button onclick="App.logout()" class="px-3 py-1.5 rounded-full bg-white/10 ring-1 ring-white/15 text-xs font-semibold text-stone-200 hover:bg-white/20 whitespace-nowrap">
           Keluar
         </button>
       `;
     } else {
       area.innerHTML = `
         ${profileBtn}
-        <button onclick="App.openAuthModal()" class="group pl-4 pr-1.5 py-1 rounded-full bg-amber-200 text-stone-950 text-xs font-bold hover:bg-amber-100 flex items-center gap-2 shadow-sm">
+        <button onclick="App.openAuthModal()" class="group pl-3.5 pr-1.5 py-1 rounded-full bg-amber-200 text-stone-950 text-xs font-bold hover:bg-amber-100 flex items-center gap-1.5 shadow-sm whitespace-nowrap">
           <span>Masuk</span>
-          <span class="w-6 h-6 rounded-full bg-stone-950/12 flex items-center justify-center text-[11px] group-hover:translate-x-0.5 group-hover:-translate-y-[1px] transition-transform">&nearr;</span>
+          <span class="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-stone-950/15 flex items-center justify-center text-[10px] sm:text-[11px] group-hover:translate-x-0.5 group-hover:-translate-y-[1px] transition-transform">&nearr;</span>
         </button>
       `;
     }
@@ -565,10 +565,10 @@ const App = {
       const active = btn.dataset.nav === view;
       const isInfo = btn.dataset.nav === 'info';
       btn.className = active
-        ? 'nav-btn px-4 py-1.5 rounded-full text-xs font-bold bg-amber-200 text-stone-950 shadow-sm flex items-center gap-1.5'
+        ? 'nav-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-bold bg-amber-200 text-stone-950 shadow-sm flex items-center gap-1.5'
         : isInfo
-          ? 'nav-btn px-4 py-1.5 rounded-full text-xs font-semibold text-amber-200 hover:text-white flex items-center gap-1.5'
-          : 'nav-btn px-4 py-1.5 rounded-full text-xs font-semibold text-stone-300 hover:text-white';
+          ? 'nav-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold text-amber-200 hover:text-white flex items-center gap-1.5'
+          : 'nav-btn whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold text-stone-300 hover:text-white';
     });
 
     document.querySelectorAll('[data-nav-m]').forEach((btn) => {
@@ -659,9 +659,9 @@ const App = {
       <svg viewBox="0 0 ${w} ${h}" class="w-full h-40 overflow-visible">
         <line x1="${padX}" y1="${pgY.toFixed(1)}" x2="${w - padX}" y2="${pgY.toFixed(1)}" stroke="#f43f5e" stroke-dasharray="4,4" stroke-width="1.5" />
         <text x="${w - padX}" y="${(pgY - 5).toFixed(1)}" text-anchor="end" class="text-[10px] fill-rose-600 font-semibold">Batas PG (${pgThreshold})</text>
-        ${pts.length > 1 ? `<polyline fill="none" stroke="#4f46e5" stroke-width="2.5" points="${polyline}" />` : ''}
+        ${pts.length > 1 ? `<polyline fill="none" stroke="#185C43" stroke-width="2.5" points="${polyline}" />` : ''}
         ${pts.map((p, idx) => `
-          <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5" fill="${p.lolos ? '#10b981' : '#4f46e5'}" stroke="#fff" stroke-width="1.5" />
+          <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5" fill="${p.lolos ? '#15803D' : '#B7791F'}" stroke="#FAF7F2" stroke-width="1.5" />
           <text x="${p.x.toFixed(1)}" y="${(p.y - 9).toFixed(1)}" text-anchor="middle" class="text-[10px] fill-slate-700 font-bold">${p.val}</text>
           <text x="${p.x.toFixed(1)}" y="${h - 3}" text-anchor="middle" class="text-[9px] fill-slate-400">#${idx + 1}</text>
         `).join('')}
@@ -697,7 +697,7 @@ const App = {
       <div class="fade-in space-y-8">
         <!-- Double-Bezel Architectural Hero Banner -->
         <div class="bezel-shell">
-          <div class="rounded-[calc(2rem-0.42rem)] bg-stone-950/88 ring-1 ring-amber-200/15 p-7 sm:p-10 text-stone-100 relative overflow-hidden">
+          <div class="rounded-[calc(2rem-0.42rem)] bg-stone-950/85 ring-1 ring-amber-200/15 p-7 sm:p-10 text-stone-100 relative overflow-hidden">
             <div class="relative z-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-8">
               <div class="max-w-2xl space-y-3">
                 <span class="inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[10px] uppercase tracking-[0.22em] font-semibold bg-amber-300/15 text-amber-200 ring-1 ring-amber-300/25">
@@ -705,7 +705,7 @@ const App = {
                   Ruang Kendali Persiapan CASN 2026/2027
                 </span>
                 <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-stone-50 leading-[1.08]">
-                  Selamat berlatih, <span class="font-editorial italic font-normal text-amber-200">${this.escapeHtml(this.profile?.nama || 'Pejuang NIP')}</span>.
+                  Selamat berlatih, <span class="font-editorial italic font-normal text-amber-200">${this.escapeHtml(this.profile?.nama || 'Pejuang NIP')}.</span>
                 </h1>
                 <p class="text-xs sm:text-sm text-stone-300 leading-relaxed font-mono">${this.escapeHtml(pgCfg.label)}</p>
               </div>
@@ -1229,7 +1229,7 @@ const App = {
             ? `<div class="bg-white p-8 rounded-2xl border border-slate-200 text-center text-sm text-slate-500">Belum ada modul soal tersedia untuk jalur ini.</div>`
             : Object.entries(byFase).map(([fase, items]) => `
                 <section class="mb-7">
-                  <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-500 mb-3">${this.escapeHtml(fase)}</h2>
+                  <h2 class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-stone-950/80 ring-1 ring-amber-200/25 text-amber-200 text-[11px] font-extrabold uppercase tracking-[0.18em] mb-3.5">${this.escapeHtml(fase)}</h2>
                   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     ${items.map(d => {
                       const total = Number(d.total_soal || 0);
@@ -1530,7 +1530,7 @@ const App = {
       return;
     }
 
-    container.innerHTML = `<div class="text-xs font-semibold text-slate-500 mb-3">Menampilkan ${questions.length} soal dari Bank Soal:</div>` +
+    container.innerHTML = `<div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-stone-950/80 ring-1 ring-amber-200/25 text-amber-100 text-xs font-semibold mb-4">Menampilkan ${questions.length} soal terverifikasi dari Bank Soal</div>` +
       this.renderQuestionCardsHtml(questions);
     this._drillCache = Object.fromEntries(questions.map(q => [q.id, q]));
   },
@@ -2649,7 +2649,7 @@ const App = {
                   Arsip Terkurasi CASN 2026/2027 &bull; Non-Soal
                 </span>
                 <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.06]">
-                  Pusat Formasi, <span class="font-editorial italic font-normal text-amber-200">Regulasi</span>, &amp; Dokumen Pemberkasan.
+                  Pusat Formasi, <span class="font-editorial italic font-normal text-amber-200">Regulasi,</span> &amp; Dokumen Pemberkasan.
                 </h1>
                 <p class="text-xs sm:text-sm text-stone-300 leading-relaxed max-w-2xl">
                   Seluruh informasi di luar butir soal latihan—mulai dari rincian formasi instansi pusat TA 2026, jadwal resmi 27 tahapan BKN, panduan pembuatan akun SSCASN (Liveness &amp; MFA), surat lamaran/pernyataan, hingga kisi-kisi resmi SKD/SKB—dikelompokkan rapi di satu ruang baca.

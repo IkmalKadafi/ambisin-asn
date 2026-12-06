@@ -354,7 +354,7 @@ def discover_gdrive_folder_pdfs(source: dict, logs: dict) -> list[str]:
                 continue
             if exc_re and exc_re.search(item["name"]):
                 continue
-            dl_url = f"https://drive.google.com/uc?export=download&id={item['id']}"
+            dl_url = f"https://drive.usercontent.google.com/download?id={item['id']}&export=download&confirm=t"
             entry = logs.get(dl_url, {})
             if entry.get("last_success_at") or entry.get("status") == "PAUSED":
                 continue

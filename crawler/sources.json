@@ -212,9 +212,18 @@
   },
   {
     "name": "Suara — Tag Contoh Soal CPNS",
-    "type": "gdrive_folder_or_tag_placeholder",
-    "enabled": false,
+    "type": "tag_index",
+    "priority_tag": "SKD",
     "url": "https://www.suara.com/tag/contoh-soal-cpns",
-    "note": "Cadangan sumber tambahan."
+    "link_pattern": "https://[^\"']*suara\\.com/[^\"']*/\\d{4}/\\d{2}/\\d{2}/\\d+/[^\"']*",
+    "keyword_pattern": "contoh-soal|latihan-soal|kumpulan-soal|soal-cpns",
+    "exclude_pattern": "jadwal|kapan|passing-grade|pendaftaran|syarat",
+    "max_pages": 2,
+    "page_param": "?page={page}",
+    "max_new_articles_per_run": 4,
+    "auto_discover_pdfs": true,
+    "frequency": "DAILY",
+    "enabled": true,
+    "note": "Artikel kumpulan soal CPNS terbuka dari Suara.com."
   }
 ]
