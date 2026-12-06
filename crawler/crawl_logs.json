@@ -1,1 +1,54 @@
-{}
+{
+  "https://www.detik.com/sulsel/berita/d-8523663/kumpulan-contoh-soal-skd-cpns-lengkap-kunci-jawabannya-yuk-berlatih": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "2c8a165774bcc17cd8c348eda0a9e3da9d85b3410197a772c81c4f236a58c50e",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-06T01:25:38.997902+00:00"
+  },
+  "https://www.detik.com/edu/detikpedia/d-7581288/50-contoh-soal-skd-cpns-2024-lengkap-ada-twk-tiu-dan-tkp": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "80e760b68d4af4fccb9aadd1e3f031f62d5636c811a8c3060de87ee30c87a08f",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-06T01:25:42.087722+00:00"
+  },
+  "https://www.detik.com/jateng/bisnis/d-7581367/20-contoh-soal-tiu-cpns-2024-materi-silogisme-dan-pembahasannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "bca01b3fa329f3e77ccf9827657c0d0d63e7649eba31eb196122e1a752bd9779",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-06T01:25:45.170901+00:00"
+  },
+  "https://www.detik.com/bali/berita/d-7565029/kisi-kisi-soal-skd-cpns-2024-strategi-sukses-menghadapi-ujian": {
+    "consecutive_failures": 1,
+    "last_error": "HTTPSConnectionPool(host='www.detik.com', port=443): Read timed out. (read timeout=25)"
+  },
+  "https://www.detik.com/edu/detikpedia/d-7548321/30-contoh-soal-tiu-skd-cpns-2024-kembali-latihan-matematika-dasar-yuk": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "e859f52a0f7df0ac71e89d8d6b96c9bd5b2a70e8cefaf037f9e439376791220c",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-06T01:26:16.573651+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/10/01/190000869/10-latihan-soal-dan-jawaban-tiu-cpns-2024-materi-penalaran-logika": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "902344deb777d1aacfbd8a4ab0c1bd3c638f42bc0303259c2dfa17b1589c1484",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-06T01:26:19.451399+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/30/190000169/latihan-soal-dan-jawaban-tiu-cpns-2024-materi-penalaran-logika": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "f3e1b2faf90cd39e8d5e12207c59b41839e5add7ef8cdd2254c85725ae2d77ce",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-06T01:26:22.695698+00:00"
+  }
+}
