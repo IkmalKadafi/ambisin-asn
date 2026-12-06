@@ -1002,9 +1002,9 @@ BEGIN
     WHERE source_url = v_source_tag
       AND created_at > NOW() - INTERVAL '24 hours';
 
-    v_remaining := GREATEST(0, 50 - v_daily_count);
+    v_remaining := GREATEST(0, 300 - v_daily_count);
     IF v_remaining = 0 THEN
-        RAISE EXCEPTION 'Batas harian tercapai (maksimal 50 soal per 24 jam per akun).';
+        RAISE EXCEPTION 'Batas harian tercapai (maksimal 300 soal per 24 jam per akun).';
     END IF;
 
     FOR v_item IN SELECT value FROM jsonb_array_elements(p_items) LIMIT v_remaining LOOP

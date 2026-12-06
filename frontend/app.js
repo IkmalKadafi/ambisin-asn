@@ -2421,13 +2421,19 @@ const App = {
 
   cancelImportOcr() {
     this._ocrCancelled = true;
+    if (this._activeOcrScheduler) {
+      try { this._activeOcrScheduler.terminate(); } catch (_) { /* ignore */ }
+      this._activeOcrScheduler = null;
+    }
     if (this._activeOcrWorker) {
       try { this._activeOcrWorker.terminate(); } catch (_) { /* ignore */ }
       this._activeOcrWorker = null;
     }
     const statusEl = document.getElementById('imp-file-status');
     const progWrap = document.getElementById('imp-ocr-progress-wrap');
-    if (statusEl) statusEl.textContent = 'Proses OCR dibatalkan oleh pengguna.';
+    if (statusEl && statusEl.textContent.includes('OCR')) {
+      statusEl.textContent = 'Proses OCR dibatalkan oleh pengguna. Kamu bisa ubah rentang halaman lalu proses ulang.';
+    }
     if (progWrap) progWrap.classList.add('hidden');
   },
 
@@ -2447,52 +2453,71 @@ const App = {
 
   async runOcrOnPdfPages(pdf, pageNums, statusEl) {
     this._ocrCancelled = false;
-    this.setImportOcrProgress(true, 5, 'Memuat mesin OCR Bahasa Indonesia (pertama kali ±5–10 detik)...');
-    if (statusEl) statusEl.textContent = `Menyiapkan OCR otomatis untuk ${pageNums.length} halaman PDF scan...`;
+    const total = pageNums.length;
+    const concurrency = Math.min(total, Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)));
+    this.setImportOcrProgress(true, 5, `Menyiapkan ${concurrency} worker OCR paralel Bahasa Indonesia...`);
+    if (statusEl) statusEl.textContent = `Menyiapkan OCR paralel (${concurrency} worker) untuk ${total} halaman PDF scan...`;
 
     const Tesseract = await this.ensureTesseractLoaded();
-    let currentStep = 0;
-    const total = pageNums.length;
+    const scheduler = Tesseract.createScheduler();
+    this._activeOcrScheduler = scheduler;
 
-    const worker = await Tesseract.createWorker('ind+eng', 1, {
-      logger: (m) => {
-        if (this._ocrCancelled) return;
-        if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-          const overall = ((currentStep + m.progress) / Math.max(total, 1)) * 100;
+    let doneCount = 0;
+    const workers = [];
+    try {
+      for (let w = 0; w < concurrency; w++) {
+        if (this._ocrCancelled) break;
+        const worker = await Tesseract.createWorker('ind+eng', 1, {
+          logger: (m) => {
+            if (this._ocrCancelled) return;
+            if (doneCount === 0 && m.status && m.status !== 'recognizing text') {
+              this.setImportOcrProgress(true, 8, `Memuat model OCR Bahasa Indonesia (${m.status})...`);
+            }
+          }
+        });
+        workers.push(worker);
+        scheduler.addWorker(worker);
+      }
+
+      if (this._ocrCancelled) return {};
+
+      const results = {};
+      // Jalankan dalam gelombang kecil agar memori canvas tetap hemat walau buku 200+ halaman
+      const waveSize = concurrency * 2;
+      for (let start = 0; start < pageNums.length; start += waveSize) {
+        if (this._ocrCancelled) break;
+        const wave = pageNums.slice(start, start + waveSize);
+        await Promise.all(wave.map(async (pNum) => {
+          if (this._ocrCancelled) return;
+          const page = await pdf.getPage(pNum);
+          const canvas = await this.renderPdfPageToCanvas(page, 1.85);
+          if (this._ocrCancelled) {
+            canvas.width = 0;
+            canvas.height = 0;
+            return;
+          }
+          const { data } = await scheduler.addJob('recognize', canvas);
+          results[pNum] = (data?.text || '').trim();
+          canvas.width = 0;
+          canvas.height = 0;
+          doneCount++;
+          const pct = (doneCount / Math.max(total, 1)) * 100;
           this.setImportOcrProgress(
             true,
-            overall,
-            `OCR Halaman ${pageNums[currentStep] || currentStep + 1} (${currentStep + 1}/${total}) — ${Math.round(m.progress * 100)}%`
+            pct,
+            `OCR Selesai ${doneCount}/${total} halaman (Hal. ${pNum}) — ${Math.round(pct)}%`
           );
-        } else if (m.status && currentStep === 0) {
-          this.setImportOcrProgress(true, 10, `Menyiapkan model OCR (${m.status})...`);
-        }
+          if (statusEl) {
+            statusEl.textContent = `Memindai OCR paralel (${concurrency} worker): ${doneCount}/${total} halaman selesai...`;
+          }
+        }));
       }
-    });
-    this._activeOcrWorker = worker;
-
-    const results = {};
-    try {
-      for (let i = 0; i < pageNums.length; i++) {
-        if (this._ocrCancelled) break;
-        currentStep = i;
-        const pNum = pageNums[i];
-        if (statusEl) statusEl.textContent = `Memindai OCR halaman ${pNum} (${i + 1}/${total}) secara lokal di browser...`;
-        const page = await pdf.getPage(pNum);
-        const canvas = await this.renderPdfPageToCanvas(page, 2.0);
-        if (this._ocrCancelled) break;
-        const { data } = await worker.recognize(canvas);
-        results[pNum] = (data?.text || '').trim();
-        // Bebaskan memori canvas segera
-        canvas.width = 0;
-        canvas.height = 0;
-      }
+      return results;
     } finally {
-      if (this._activeOcrWorker === worker) this._activeOcrWorker = null;
-      try { await worker.terminate(); } catch (_) { /* ignore */ }
+      if (this._activeOcrScheduler === scheduler) this._activeOcrScheduler = null;
+      try { await scheduler.terminate(); } catch (_) { /* ignore */ }
       this.setImportOcrProgress(false);
     }
-    return results;
   },
 
   async runOcrOnImageFile(file, statusEl) {
@@ -2545,12 +2570,22 @@ const App = {
 
   closeImportModal() {
     this.cancelImportOcr();
+    if (this._loadedPdfDoc) {
+      try { this._loadedPdfDoc.destroy(); } catch (_) { /* ignore */ }
+      this._loadedPdfDoc = null;
+    }
+    this._loadedPdfMeta = null;
     document.getElementById('import-modal')?.remove();
   },
 
   openImportModal() {
     this._importItems = [];
     this.cancelImportOcr();
+    if (this._loadedPdfDoc) {
+      try { this._loadedPdfDoc.destroy(); } catch (_) { /* ignore */ }
+      this._loadedPdfDoc = null;
+    }
+    this._loadedPdfMeta = null;
     const existing = document.getElementById('import-modal');
     if (existing) existing.remove();
 
@@ -2561,9 +2596,9 @@ const App = {
       <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-4">
         <div class="flex items-start justify-between gap-3">
           <div>
-            <h2 class="text-lg font-extrabold text-slate-900">Import PDF (Teks &amp; Scan OCR) / Gambar Soal</h2>
+            <h2 class="text-lg font-extrabold text-slate-900">Import Buku PDF (Teks &amp; Scan OCR) / Gambar Soal</h2>
             <p class="text-xs text-slate-500 mt-0.5">
-              Upload <strong>PDF teks, PDF hasil scan gambar (OCR otomatis)</strong>, atau <strong>foto/screenshot soal</strong> (diproses 100% lokal di browser, Rp 0 beban server). Sistem otomatis mendeteksi soal <strong>Baru vs Mirip vs Duplikat</strong> sebelum dikirim ke antrean <code>question_staging</code>.
+              Tanpa batas halaman! Mendukung <strong>buku PDF 100–500+ halaman</strong> (teks maupun scan OCR paralel) atau <strong>foto/screenshot soal</strong> (100% lokal di browser, Rp 0 beban server). Sistem otomatis cek <strong>Baru vs Mirip vs Duplikat</strong> sebelum kirim ke <code>question_staging</code>.
             </p>
           </div>
           <button onclick="App.closeImportModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg px-2">&times;</button>
@@ -2594,21 +2629,50 @@ const App = {
         <div class="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-2.5">
           <div class="flex flex-wrap items-center gap-3">
             <label class="px-3.5 py-2 rounded-xl bg-indigo-700 text-white text-xs font-bold cursor-pointer hover:bg-indigo-800 shadow-sm">
-              Pilih PDF / Gambar / JSON
+              Pilih Buku PDF / Gambar / JSON
               <input id="imp-file" type="file" accept=".pdf,.json,.txt,image/png,image/jpeg,image/webp" onchange="App.handleImportFile(event)" class="hidden" />
             </label>
             <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none">
               <input id="imp-ocr-auto" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-              <span>OCR Otomatis untuk PDF Scan &amp; Gambar (ID+EN)</span>
+              <span>OCR Otomatis untuk Halaman Scan (ID+EN)</span>
             </label>
             <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
               <input id="imp-ocr-force" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-              <span>Paksa OCR semua hal (maks 15 hal)</span>
+              <span>Paksa OCR semua hal</span>
             </label>
           </div>
 
+          <!-- Kontrol Rentang Halaman untuk Buku Tebal (100–500+ hal) -->
+          <div id="imp-pdf-range-bar" class="hidden p-3 rounded-xl bg-white border border-indigo-200 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span id="imp-pdf-meta-label" class="font-bold text-slate-800"></span>
+              <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                <input id="imp-append-mode" type="checkbox" class="rounded border-slate-300 text-indigo-600" />
+                <span>Gabungkan ke teks di bawah (Append)</span>
+              </label>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="text-slate-600 font-semibold">Rentang Hal:</span>
+              <input id="imp-page-start" type="number" min="1" value="1" class="w-16 px-2 py-1 rounded-lg border border-slate-300 text-center font-mono text-xs" />
+              <span class="text-slate-400">s/d</span>
+              <input id="imp-page-end" type="number" min="1" value="25" class="w-16 px-2 py-1 rounded-lg border border-slate-300 text-center font-mono text-xs" />
+              <button type="button" onclick="App.processLoadedPdfRange()" class="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs">
+                Proses Rentang Ini
+              </button>
+              <button id="imp-next-batch-btn" type="button" onclick="App.processNextPdfBatch()" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs">
+                Lanjut +25 Hal &rarr;
+              </button>
+              <button type="button" onclick="App.processAllLoadedPdfPages()" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-xs">
+                Semua Halaman
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-500">
+              Tip buku tebal (&gt;100 hal): Untuk PDF scan, jalankan bertahap per 25 halaman agar cepat &amp; hemat RAM (file PDF tetap terbuka di memori, cukup klik <strong>Lanjut +25 Hal</strong> tanpa upload ulang). Untuk PDF teks biasa, klik <strong>Semua Halaman</strong> — selesai dalam beberapa detik.
+            </p>
+          </div>
+
           <div id="imp-file-status" class="text-xs text-slate-600">
-            Mendukung <strong>.PDF teks</strong> (maks 25 hal), <strong>.PDF scan gambar</strong> (OCR otomatis maks 15 hal), <strong>.PNG/.JPG/.WEBP</strong>, <strong>.JSON</strong>, atau tempel teks langsung di bawah.
+            Mendukung <strong>.PDF tanpa batas halaman</strong> (maks 100 MB, diproses lokal di browser), <strong>.PNG/.JPG/.WEBP</strong>, <strong>.JSON</strong>, atau tempel teks langsung di bawah.
           </div>
 
           <div id="imp-ocr-progress-wrap" class="hidden space-y-1.5 pt-1">
@@ -2661,16 +2725,18 @@ const App = {
     const textEl = document.getElementById('imp-raw-text');
     const ocrAuto = document.getElementById('imp-ocr-auto')?.checked !== false;
     const ocrForce = Boolean(document.getElementById('imp-ocr-force')?.checked);
+    const rangeBar = document.getElementById('imp-pdf-range-bar');
     if (!statusEl || !textEl) return;
 
-    if (file.size > 15 * 1024 * 1024) {
-      statusEl.textContent = 'Ukuran file terlalu besar (maksimal 15 MB).';
-      this.toast('File maksimal 15 MB.', 'warn');
+    if (file.size > 100 * 1024 * 1024) {
+      statusEl.textContent = 'Ukuran file terlalu besar (maksimal 100 MB untuk pemrosesan browser).';
+      this.toast('File maksimal 100 MB.', 'warn');
       return;
     }
 
     const nameLower = file.name.toLowerCase();
     if (nameLower.endsWith('.json') || nameLower.endsWith('.txt')) {
+      if (rangeBar) rangeBar.classList.add('hidden');
       textEl.value = await file.text();
       statusEl.textContent = `Berhasil memuat ${file.name} (${textEl.value.length.toLocaleString('id-ID')} karakter). Klik tombol Cek Redundansi.`;
       return;
@@ -2678,6 +2744,7 @@ const App = {
 
     // Mode Foto / Screenshot Soal (PNG / JPG / WEBP) via OCR Lokal
     if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(nameLower)) {
+      if (rangeBar) rangeBar.classList.add('hidden');
       if (!ocrAuto && !ocrForce) {
         statusEl.textContent = 'Aktifkan centang "OCR Otomatis" untuk membaca soal dari file gambar.';
         this.toast('Centang OCR Otomatis untuk memindai gambar.', 'warn');
@@ -2702,73 +2769,172 @@ const App = {
     }
 
     if (nameLower.endsWith('.pdf')) {
-      statusEl.textContent = 'Membaca lapisan teks PDF secara lokal di browser...';
+      statusEl.textContent = `Membuka ${file.name} secara lokal di browser...`;
       try {
         const pdfjs = await this.ensurePdfJsLoaded();
         const buf = await file.arrayBuffer();
+        if (this._loadedPdfDoc) {
+          try { this._loadedPdfDoc.destroy(); } catch (_) { /* ignore */ }
+        }
         const pdf = await pdfjs.getDocument({ data: buf }).promise;
-        const maxTextPages = Math.min(pdf.numPages, 25);
-        const maxOcrPages = 15;
-        const pageTexts = {};
-        const scanPages = [];
+        this._loadedPdfDoc = pdf;
 
-        for (let p = 1; p <= maxTextPages; p++) {
+        // Sampling cepat 3 halaman pertama untuk mendeteksi apakah buku berbasis teks atau hasil scan
+        let sampleChars = 0;
+        const sampleCount = Math.min(pdf.numPages, 3);
+        for (let p = 1; p <= sampleCount; p++) {
           const page = await pdf.getPage(p);
           const content = await page.getTextContent();
-          // Pertahankan struktur baris berdasarkan koordinat Y agar parser A-E lebih akurat
-          let lastY = null;
-          let pageStr = '';
-          for (const it of content.items) {
-            const y = Math.round(it.transform?.[5] || 0);
-            if (lastY !== null && Math.abs(y - lastY) > 4) pageStr += '\n';
-            else if (pageStr && !pageStr.endsWith(' ') && !pageStr.endsWith('\n')) pageStr += ' ';
-            pageStr += it.str;
-            lastY = y;
-          }
-          const cleanLen = pageStr.replace(/\s+/g, '').length;
-          if (ocrForce || cleanLen < 60) {
-            if (scanPages.length < maxOcrPages) scanPages.push(p);
-          } else {
-            pageTexts[p] = pageStr.trim();
-          }
+          sampleChars += content.items.map(it => it.str).join('').replace(/\s+/g, '').length;
         }
+        const isScanBook = ocrForce || sampleChars < 120;
+        this._loadedPdfMeta = { name: file.name, numPages: pdf.numPages, isScanBook };
 
-        if (scanPages.length > 0) {
-          if (!ocrAuto && !ocrForce) {
-            if (Object.keys(pageTexts).length === 0) {
-              statusEl.textContent = 'PDF terdeteksi hasil scan gambar. Centang "OCR Otomatis" lalu pilih file lagi untuk memindai dengan OCR.';
-              this.toast('PDF ini berupa scan gambar. Aktifkan OCR Otomatis.', 'warn');
-              return;
-            }
-          } else {
-            const ocrMap = await this.runOcrOnPdfPages(pdf, scanPages, statusEl);
-            if (this._ocrCancelled) return;
-            for (const [pNum, txt] of Object.entries(ocrMap)) {
-              if (txt) pageTexts[Number(pNum)] = txt;
-            }
-          }
+        // Tampilkan kontrol rentang halaman (mendukung 100–500+ halaman tanpa batas!)
+        const startEl = document.getElementById('imp-page-start');
+        const endEl = document.getElementById('imp-page-end');
+        const metaLbl = document.getElementById('imp-pdf-meta-label');
+        const defaultEnd = isScanBook ? Math.min(pdf.numPages, 25) : pdf.numPages;
+
+        if (startEl) { startEl.max = pdf.numPages; startEl.value = 1; }
+        if (endEl) { endEl.max = pdf.numPages; endEl.value = defaultEnd; }
+        if (metaLbl) {
+          metaLbl.textContent = `${file.name} — ${pdf.numPages} halaman (${isScanBook ? 'Terdeteksi PDF Scan • OCR Paralel' : 'PDF Berbasis Teks'})`;
         }
+        if (rangeBar) rangeBar.classList.remove('hidden');
+        this.updateNextBatchButton();
 
-        const orderedPages = Object.keys(pageTexts).map(Number).sort((a, b) => a - b);
-        const fullText = orderedPages.map(p => pageTexts[p]).join('\n\n').trim();
-
-        if (fullText.length < 30) {
-          statusEl.textContent = 'Tidak ada teks soal yang terbaca dari PDF ini (kemungkinan gambar terlalu buram atau terproteksi).';
-          this.toast('Teks PDF tidak terbaca.', 'warn');
-          return;
-        }
-
-        textEl.value = fullText;
-        const ocrNote = scanPages.length > 0 && (ocrAuto || ocrForce)
-          ? ` (termasuk ${scanPages.length} hal via OCR lokal)`
-          : '';
-        statusEl.textContent = `PDF berhasil diekstrak: ${orderedPages.length}/${pdf.numPages} hal${ocrNote}, ${fullText.length.toLocaleString('id-ID')} karakter. Periksa cepat lalu klik Cek Redundansi.`;
-        this.toast(scanPages.length > 0 ? `OCR PDF selesai (${scanPages.length} hal dipindai)!` : 'PDF berhasil diekstrak!', 'success');
+        // Langsung proses rentang awal (Semua hal jika PDF teks, atau Hal 1–25 dulu jika buku scan)
+        await this.processLoadedPdfRange(1, defaultEnd);
       } catch (err) {
         statusEl.textContent = 'Gagal membaca PDF: ' + err.message;
         this.toast('Gagal membaca PDF.', 'warn');
       }
     }
+  },
+
+  updateNextBatchButton() {
+    const btn = document.getElementById('imp-next-batch-btn');
+    const endEl = document.getElementById('imp-page-end');
+    const meta = this._loadedPdfMeta;
+    if (!btn || !endEl || !meta) return;
+    const curEnd = Number(endEl.value || 1);
+    if (curEnd >= meta.numPages) {
+      btn.disabled = true;
+      btn.classList.add('opacity-40', 'cursor-not-allowed');
+      btn.textContent = 'Sudah Halaman Terakhir';
+    } else {
+      const nextStart = curEnd + 1;
+      const nextEnd = Math.min(meta.numPages, nextStart + 24);
+      btn.disabled = false;
+      btn.classList.remove('opacity-40', 'cursor-not-allowed');
+      btn.textContent = `Lanjut Hal. ${nextStart}–${nextEnd} →`;
+    }
+  },
+
+  async processNextPdfBatch() {
+    const meta = this._loadedPdfMeta;
+    const startEl = document.getElementById('imp-page-start');
+    const endEl = document.getElementById('imp-page-end');
+    if (!meta || !startEl || !endEl) return;
+    const nextStart = Math.min(meta.numPages, Number(endEl.value || 0) + 1);
+    const nextEnd = Math.min(meta.numPages, nextStart + 24);
+    startEl.value = nextStart;
+    endEl.value = nextEnd;
+    await this.processLoadedPdfRange(nextStart, nextEnd);
+  },
+
+  async processAllLoadedPdfPages() {
+    const meta = this._loadedPdfMeta;
+    const startEl = document.getElementById('imp-page-start');
+    const endEl = document.getElementById('imp-page-end');
+    if (!meta || !startEl || !endEl) return;
+    startEl.value = 1;
+    endEl.value = meta.numPages;
+    await this.processLoadedPdfRange(1, meta.numPages);
+  },
+
+  async processLoadedPdfRange(optStart = null, optEnd = null) {
+    const pdf = this._loadedPdfDoc;
+    const meta = this._loadedPdfMeta;
+    const statusEl = document.getElementById('imp-file-status');
+    const textEl = document.getElementById('imp-raw-text');
+    const startEl = document.getElementById('imp-page-start');
+    const endEl = document.getElementById('imp-page-end');
+    const ocrAuto = document.getElementById('imp-ocr-auto')?.checked !== false;
+    const ocrForce = Boolean(document.getElementById('imp-ocr-force')?.checked);
+    const appendMode = Boolean(document.getElementById('imp-append-mode')?.checked);
+    if (!pdf || !meta || !statusEl || !textEl) return;
+
+    const pStart = Math.max(1, Math.min(meta.numPages, Number(optStart ?? startEl?.value ?? 1)));
+    const pEnd = Math.max(pStart, Math.min(meta.numPages, Number(optEnd ?? endEl?.value ?? meta.numPages)));
+    if (startEl) startEl.value = pStart;
+    if (endEl) endEl.value = pEnd;
+
+    const rangeCount = pEnd - pStart + 1;
+    statusEl.textContent = `Membaca lapisan teks Hal. ${pStart}–${pEnd} (${rangeCount} hal)...`;
+
+    const pageTexts = {};
+    const scanPages = [];
+
+    for (let p = pStart; p <= pEnd; p++) {
+      const page = await pdf.getPage(p);
+      const content = await page.getTextContent();
+      let lastY = null;
+      let pageStr = '';
+      for (const it of content.items) {
+        const y = Math.round(it.transform?.[5] || 0);
+        if (lastY !== null && Math.abs(y - lastY) > 4) pageStr += '\n';
+        else if (pageStr && !pageStr.endsWith(' ') && !pageStr.endsWith('\n')) pageStr += ' ';
+        pageStr += it.str;
+        lastY = y;
+      }
+      const cleanLen = pageStr.replace(/\s+/g, '').length;
+      if (ocrForce || cleanLen < 60) {
+        scanPages.push(p);
+      } else {
+        pageTexts[p] = pageStr.trim();
+      }
+    }
+
+    if (scanPages.length > 0) {
+      if (!ocrAuto && !ocrForce) {
+        if (Object.keys(pageTexts).length === 0) {
+          statusEl.textContent = `Hal. ${pStart}–${pEnd} berupa scan gambar. Centang "OCR Otomatis" lalu klik "Proses Rentang Ini".`;
+          this.toast('Halaman ini berupa scan gambar. Aktifkan OCR Otomatis.', 'warn');
+          return;
+        }
+      } else {
+        const ocrMap = await this.runOcrOnPdfPages(pdf, scanPages, statusEl);
+        if (this._ocrCancelled) return;
+        for (const [pNum, txt] of Object.entries(ocrMap)) {
+          if (txt) pageTexts[Number(pNum)] = txt;
+        }
+      }
+    }
+
+    const orderedPages = Object.keys(pageTexts).map(Number).sort((a, b) => a - b);
+    const extractedText = orderedPages.map(p => pageTexts[p]).join('\n\n').trim();
+
+    if (extractedText.length < 20) {
+      statusEl.textContent = `Tidak ada teks soal terbaca pada Hal. ${pStart}–${pEnd}. Coba geser ke rentang halaman berikutnya.`;
+      this.updateNextBatchButton();
+      return;
+    }
+
+    textEl.value = (appendMode && textEl.value.trim())
+      ? `${textEl.value.trim()}\n\n${extractedText}`
+      : extractedText;
+
+    const ocrNote = scanPages.length > 0 && (ocrAuto || ocrForce)
+      ? ` (${scanPages.length} hal via OCR paralel)`
+      : '';
+    const remNote = pEnd < meta.numPages
+      ? ` • Sisa ${meta.numPages - pEnd} hal belum dipindai (klik "Lanjut Hal." setelah kirim batch ini).`
+      : ' • Seluruh halaman buku selesai!';
+    statusEl.textContent = `Berhasil ekstrak Hal. ${pStart}–${pEnd} dari ${meta.numPages} hal${ocrNote}: ${extractedText.length.toLocaleString('id-ID')} karakter${remNote}`;
+    this.updateNextBatchButton();
+    this.toast(`Ekstraksi Hal. ${pStart}–${pEnd} selesai! Klik Cek Redundansi.`, 'success');
   },
 
   parseRawQuestionsInput(raw, defaults) {
@@ -2845,7 +3011,7 @@ const App = {
         pembahasan
       });
     }
-    return items.slice(0, 100);
+    return items.slice(0, 500);
   },
 
   async runRedundancyCheck() {
@@ -2872,14 +3038,24 @@ const App = {
 
     let checks = [];
     if (!this.isDemo && this.supabase) {
-      const { data, error } = await this.supabase.rpc('check_question_redundancy', {
-        p_texts: parsed.map(it => it.pertanyaan)
-      });
-      if (error) {
-        resEl.innerHTML = `<div class="p-3 rounded-xl bg-rose-50 text-xs text-rose-700">Gagal cek redundansi: ${this.escapeHtml(error.message)}</div>`;
-        return;
+      // Auto-chunk per 50 soal agar pengecekan buku 100–500 soal tidak pernah timeout di Postgres
+      const chunkSize = 50;
+      for (let start = 0; start < parsed.length; start += chunkSize) {
+        const slice = parsed.slice(start, start + chunkSize);
+        if (parsed.length > chunkSize) {
+          resEl.innerHTML = `<div class="text-xs text-slate-500 py-3">Memeriksa redundansi batch ${Math.min(start + chunkSize, parsed.length)}/${parsed.length} soal...</div>`;
+        }
+        const { data, error } = await this.supabase.rpc('check_question_redundancy', {
+          p_texts: slice.map(it => it.pertanyaan)
+        });
+        if (error) {
+          resEl.innerHTML = `<div class="p-3 rounded-xl bg-rose-50 text-xs text-rose-700">Gagal cek redundansi: ${this.escapeHtml(error.message)}</div>`;
+          return;
+        }
+        if (Array.isArray(data)) {
+          checks.push(...data.map(row => ({ ...row, idx: Number(row.idx) + start })));
+        }
       }
-      checks = Array.isArray(data) ? data : [];
     } else {
       // Fallback cek redundansi lokal di Mode Demo
       const existingNorms = (window.DEMO_QUESTIONS || []).map(q => q.pertanyaan.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim());
@@ -2970,7 +3146,24 @@ const App = {
       `Sukses! ${data?.inserted || 0} soal baru masuk antrean review question_staging (duplikat dilewati: ${data?.skipped_duplicate || 0}, sisa kuota hari ini: ${data?.daily_remaining ?? '-'}).`,
       'success'
     );
-    document.getElementById('import-modal')?.remove();
+
+    const curEnd = Number(document.getElementById('imp-page-end')?.value || 0);
+    if (this._loadedPdfMeta && curEnd < this._loadedPdfMeta.numPages) {
+      const resEl = document.getElementById('imp-results');
+      const submitBtn = document.getElementById('imp-submit-btn');
+      if (submitBtn) submitBtn.disabled = true;
+      this._importItems = [];
+      if (resEl) {
+        resEl.innerHTML = `<div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+          <span><strong>Batch terkirim (${data?.inserted || 0} soal baru)!</strong> Buku masih memiliki sisa ${this._loadedPdfMeta.numPages - curEnd} halaman.</span>
+          <button type="button" onclick="App.processNextPdfBatch()" class="px-3 py-1.5 rounded-lg bg-amber-200 hover:bg-amber-300 text-stone-950 font-bold">
+            Lanjut +25 Hal Berikutnya &rarr;
+          </button>
+        </div>`;
+      }
+    } else {
+      this.closeImportModal();
+    }
   },
 
   // ==========================================================================
