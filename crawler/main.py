@@ -811,7 +811,7 @@ def push_to_supabase_staging(items: list[dict]) -> None:
             "pertanyaan": it["pertanyaan"],
             "gambar_url": it.get("gambar_url") or None,
             "opsi_json": it["opsi_json"],
-            "kunci_atau_bobot_json": it["kunci_atau_bobot"],
+            "kunci_atau_bobot_json": it.get("kunci_atau_bobot") or it.get("kunci_atau_bobot_json"),
             "pembahasan": it["pembahasan"],
             "quality_score": int(it.get("quality_score", 80)),
             "similar_to_id": it.get("similar_to_id") or None,
@@ -898,6 +898,21 @@ def main() -> None:
     sheet_rows = fetch_existing_from_staging_sheet()
     existing_questions = live_rows + staging_rows + sheet_rows
     gap_counts = compute_gap_priority_map(live_rows)
+
+    # Flush pre-extracted GDrive queue (`crawler/gdrive_seed_queue.json`) with 0 Gemini tokens (Strict Append-Only)
+    gdrive_queue_file = BASE_DIR / "gdrive_seed_queue.json"
+    if gdrive_queue_file.exists() and not args.dry_run and not args.replay_from:
+        queued_items = load_json(gdrive_queue_file, [])
+        if isinstance(queued_items, list) and queued_items:
+            if os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
+                print(f"[GDRIVE QUEUE] Memproses {len(queued_items)} soal pra-ekstrak dari gdrive_seed_queue.json (0 token AI)...")
+                deduped_queue = check_duplicates(queued_items, existing_questions)
+                if deduped_queue:
+                    push_to_supabase_staging(deduped_queue)
+                    existing_questions.extend(deduped_queue)
+                save_json(gdrive_queue_file, [])
+            else:
+                print("[GDRIVE QUEUE] SUPABASE_URL/SERVICE_ROLE_KEY belum diset; queue dipertahankan.")
 
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     snapshot_dir = RAW_CACHE_DIR / today_str

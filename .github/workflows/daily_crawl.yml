@@ -53,14 +53,13 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Commit updated crawl_logs.json
+      - name: Commit updated crawler state
         run: |
-          if [ -f crawler/crawl_logs.json ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add crawler/crawl_logs.json
-            if ! git diff --staged --quiet; then
-              git commit -m "chore(crawler): update incremental crawl state ledger"
-              git push
-            fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          [ -f crawler/crawl_logs.json ] && git add crawler/crawl_logs.json
+          [ -f crawler/gdrive_seed_queue.json ] && git add crawler/gdrive_seed_queue.json
+          if ! git diff --staged --quiet; then
+            git commit -m "chore(crawler): update incremental crawl state ledger"
+            git push
           fi
