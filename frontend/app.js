@@ -1411,7 +1411,7 @@ const App = {
               </p>
             </div>
             <button onclick="App.openImportModal()" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-sm flex items-center gap-1.5">
-              <span>+ Upload PDF / Cek Redundansi Soal</span>
+              <span>+ Upload PDF / OCR Scan &amp; Cek Redundansi</span>
             </button>
           </div>
 
@@ -2377,8 +2377,180 @@ const App = {
     return window.pdfjsLib;
   },
 
+  async ensureTesseractLoaded() {
+    if (window.Tesseract) return window.Tesseract;
+    await new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('Gagal memuat mesin OCR (Tesseract.js). Periksa koneksi internet.'));
+      document.head.appendChild(s);
+    });
+    return window.Tesseract;
+  },
+
+  preprocessCanvasForOcr(canvas) {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return canvas;
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = imgData.data;
+    // Grayscale + moderate contrast stretch untuk memperjelas hasil scan/foto redup
+    const factor = 1.35;
+    for (let i = 0; i < d.length; i += 4) {
+      const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const enhanced = Math.max(0, Math.min(255, (gray - 128) * factor + 132));
+      d[i] = d[i + 1] = d[i + 2] = enhanced;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return canvas;
+  },
+
+  async renderPdfPageToCanvas(page, targetScale = 2.0) {
+    const baseVp = page.getViewport({ scale: 1.0 });
+    const safeScale = Math.min(targetScale, 2000 / Math.max(baseVp.width, 1));
+    const vp = page.getViewport({ scale: safeScale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(vp.width);
+    canvas.height = Math.round(vp.height);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    return this.preprocessCanvasForOcr(canvas);
+  },
+
+  cancelImportOcr() {
+    this._ocrCancelled = true;
+    if (this._activeOcrWorker) {
+      try { this._activeOcrWorker.terminate(); } catch (_) { /* ignore */ }
+      this._activeOcrWorker = null;
+    }
+    const statusEl = document.getElementById('imp-file-status');
+    const progWrap = document.getElementById('imp-ocr-progress-wrap');
+    if (statusEl) statusEl.textContent = 'Proses OCR dibatalkan oleh pengguna.';
+    if (progWrap) progWrap.classList.add('hidden');
+  },
+
+  setImportOcrProgress(visible, pct = 0, label = '') {
+    const wrap = document.getElementById('imp-ocr-progress-wrap');
+    const bar = document.getElementById('imp-ocr-progress-bar');
+    const lbl = document.getElementById('imp-ocr-progress-label');
+    if (!wrap) return;
+    if (!visible) {
+      wrap.classList.add('hidden');
+      return;
+    }
+    wrap.classList.remove('hidden');
+    if (bar) bar.style.width = `${Math.max(4, Math.min(100, Math.round(pct)))}%`;
+    if (lbl && label) lbl.textContent = label;
+  },
+
+  async runOcrOnPdfPages(pdf, pageNums, statusEl) {
+    this._ocrCancelled = false;
+    this.setImportOcrProgress(true, 5, 'Memuat mesin OCR Bahasa Indonesia (pertama kali ±5–10 detik)...');
+    if (statusEl) statusEl.textContent = `Menyiapkan OCR otomatis untuk ${pageNums.length} halaman PDF scan...`;
+
+    const Tesseract = await this.ensureTesseractLoaded();
+    let currentStep = 0;
+    const total = pageNums.length;
+
+    const worker = await Tesseract.createWorker('ind+eng', 1, {
+      logger: (m) => {
+        if (this._ocrCancelled) return;
+        if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+          const overall = ((currentStep + m.progress) / Math.max(total, 1)) * 100;
+          this.setImportOcrProgress(
+            true,
+            overall,
+            `OCR Halaman ${pageNums[currentStep] || currentStep + 1} (${currentStep + 1}/${total}) — ${Math.round(m.progress * 100)}%`
+          );
+        } else if (m.status && currentStep === 0) {
+          this.setImportOcrProgress(true, 10, `Menyiapkan model OCR (${m.status})...`);
+        }
+      }
+    });
+    this._activeOcrWorker = worker;
+
+    const results = {};
+    try {
+      for (let i = 0; i < pageNums.length; i++) {
+        if (this._ocrCancelled) break;
+        currentStep = i;
+        const pNum = pageNums[i];
+        if (statusEl) statusEl.textContent = `Memindai OCR halaman ${pNum} (${i + 1}/${total}) secara lokal di browser...`;
+        const page = await pdf.getPage(pNum);
+        const canvas = await this.renderPdfPageToCanvas(page, 2.0);
+        if (this._ocrCancelled) break;
+        const { data } = await worker.recognize(canvas);
+        results[pNum] = (data?.text || '').trim();
+        // Bebaskan memori canvas segera
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    } finally {
+      if (this._activeOcrWorker === worker) this._activeOcrWorker = null;
+      try { await worker.terminate(); } catch (_) { /* ignore */ }
+      this.setImportOcrProgress(false);
+    }
+    return results;
+  },
+
+  async runOcrOnImageFile(file, statusEl) {
+    this._ocrCancelled = false;
+    this.setImportOcrProgress(true, 8, 'Memuat mesin OCR Bahasa Indonesia...');
+    if (statusEl) statusEl.textContent = `Memindai gambar ${file.name} dengan OCR lokal...`;
+
+    const Tesseract = await this.ensureTesseractLoaded();
+    const worker = await Tesseract.createWorker('ind+eng', 1, {
+      logger: (m) => {
+        if (this._ocrCancelled) return;
+        if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+          this.setImportOcrProgress(true, m.progress * 100, `Memindai teks gambar — ${Math.round(m.progress * 100)}%`);
+        }
+      }
+    });
+    this._activeOcrWorker = worker;
+
+    try {
+      const bitmapUrl = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+        el.src = bitmapUrl;
+      });
+      const canvas = document.createElement('canvas');
+      const maxDim = 2200;
+      const ratio = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
+      canvas.width = Math.round(img.width * ratio);
+      canvas.height = Math.round(img.height * ratio);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(bitmapUrl);
+      this.preprocessCanvasForOcr(canvas);
+
+      if (this._ocrCancelled) return '';
+      const { data } = await worker.recognize(canvas);
+      canvas.width = 0;
+      canvas.height = 0;
+      return (data?.text || '').trim();
+    } finally {
+      if (this._activeOcrWorker === worker) this._activeOcrWorker = null;
+      try { await worker.terminate(); } catch (_) { /* ignore */ }
+      this.setImportOcrProgress(false);
+    }
+  },
+
+  closeImportModal() {
+    this.cancelImportOcr();
+    document.getElementById('import-modal')?.remove();
+  },
+
   openImportModal() {
     this._importItems = [];
+    this.cancelImportOcr();
     const existing = document.getElementById('import-modal');
     if (existing) existing.remove();
 
@@ -2389,12 +2561,12 @@ const App = {
       <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-4">
         <div class="flex items-start justify-between gap-3">
           <div>
-            <h2 class="text-lg font-extrabold text-slate-900">Import PDF / Teks Soal &amp; Cek Redundansi</h2>
+            <h2 class="text-lg font-extrabold text-slate-900">Import PDF (Teks &amp; Scan OCR) / Gambar Soal</h2>
             <p class="text-xs text-slate-500 mt-0.5">
-              Upload file PDF latihan/modul CPNS (diproses lokal di browser, Rp 0 beban server) atau tempel teks soal. Sistem otomatis mendeteksi soal <strong>Baru vs Mirip vs Duplikat</strong> sebelum dikirim ke antrean kurasi <code>question_staging</code>.
+              Upload <strong>PDF teks, PDF hasil scan gambar (OCR otomatis)</strong>, atau <strong>foto/screenshot soal</strong> (diproses 100% lokal di browser, Rp 0 beban server). Sistem otomatis mendeteksi soal <strong>Baru vs Mirip vs Duplikat</strong> sebelum dikirim ke antrean <code>question_staging</code>.
             </p>
           </div>
-          <button onclick="document.getElementById('import-modal')?.remove()" class="text-slate-400 hover:text-slate-700 font-bold text-lg px-2">&times;</button>
+          <button onclick="App.closeImportModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg px-2">&times;</button>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
@@ -2419,16 +2591,41 @@ const App = {
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3">
-          <label class="px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold cursor-pointer hover:bg-indigo-100">
-            Pilih File PDF / JSON
-            <input id="imp-file" type="file" accept=".pdf,.json,.txt" onchange="App.handleImportFile(event)" class="hidden" />
-          </label>
-          <span id="imp-file-status" class="text-xs text-slate-500">Mendukung .PDF (maks 25 hal, bukan scan gambar), .JSON, atau tempel teks langsung di bawah.</span>
+        <div class="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-2.5">
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="px-3.5 py-2 rounded-xl bg-indigo-700 text-white text-xs font-bold cursor-pointer hover:bg-indigo-800 shadow-sm">
+              Pilih PDF / Gambar / JSON
+              <input id="imp-file" type="file" accept=".pdf,.json,.txt,image/png,image/jpeg,image/webp" onchange="App.handleImportFile(event)" class="hidden" />
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+              <input id="imp-ocr-auto" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+              <span>OCR Otomatis untuk PDF Scan &amp; Gambar (ID+EN)</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
+              <input id="imp-ocr-force" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+              <span>Paksa OCR semua hal (maks 15 hal)</span>
+            </label>
+          </div>
+
+          <div id="imp-file-status" class="text-xs text-slate-600">
+            Mendukung <strong>.PDF teks</strong> (maks 25 hal), <strong>.PDF scan gambar</strong> (OCR otomatis maks 15 hal), <strong>.PNG/.JPG/.WEBP</strong>, <strong>.JSON</strong>, atau tempel teks langsung di bawah.
+          </div>
+
+          <div id="imp-ocr-progress-wrap" class="hidden space-y-1.5 pt-1">
+            <div class="flex items-center justify-between gap-2 text-[11px] font-mono text-indigo-900">
+              <span id="imp-ocr-progress-label">Memproses OCR...</span>
+              <button type="button" onclick="App.cancelImportOcr()" class="px-2.5 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-sans font-bold">
+                Batal OCR
+              </button>
+            </div>
+            <div class="w-full h-2 bg-indigo-200/70 rounded-full overflow-hidden">
+              <div id="imp-ocr-progress-bar" class="h-full bg-indigo-700 rounded-full transition-all duration-200" style="width: 6%"></div>
+            </div>
+          </div>
         </div>
 
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">Teks Soal / JSON (Format: <code>1. Pertanyaan ... A. ... B. ... C. ... D. ... E. ... Kunci: B Pembahasan: ...</code>)</label>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Teks Soal / Hasil OCR / JSON (Format: <code>1. Pertanyaan ... A. ... B. ... C. ... D. ... E. ... Kunci: B Pembahasan: ...</code>)</label>
           <textarea id="imp-raw-text" rows="7" placeholder="1. Contoh pertanyaan TWK tentang Pancasila...&#10;A. Opsi pertama&#10;B. Opsi kedua&#10;C. Opsi ketiga&#10;D. Opsi keempat&#10;E. Opsi kelima&#10;Kunci: B&#10;Pembahasan: Penjelasan singkat dan akurat..." class="w-full p-3 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
         </div>
 
@@ -2462,47 +2659,111 @@ const App = {
     if (!file) return;
     const statusEl = document.getElementById('imp-file-status');
     const textEl = document.getElementById('imp-raw-text');
+    const ocrAuto = document.getElementById('imp-ocr-auto')?.checked !== false;
+    const ocrForce = Boolean(document.getElementById('imp-ocr-force')?.checked);
     if (!statusEl || !textEl) return;
 
-    if (file.size > 12 * 1024 * 1024) {
-      statusEl.textContent = 'Ukuran file terlalu besar (maksimal 12 MB).';
-      this.toast('File maksimal 12 MB.', 'warn');
+    if (file.size > 15 * 1024 * 1024) {
+      statusEl.textContent = 'Ukuran file terlalu besar (maksimal 15 MB).';
+      this.toast('File maksimal 15 MB.', 'warn');
       return;
     }
 
     const nameLower = file.name.toLowerCase();
     if (nameLower.endsWith('.json') || nameLower.endsWith('.txt')) {
       textEl.value = await file.text();
-      statusEl.textContent = `Berhasil memuat ${file.name} (${textEl.value.length.toLocaleString()} karakter). Klik tombol Cek Redundansi.`;
+      statusEl.textContent = `Berhasil memuat ${file.name} (${textEl.value.length.toLocaleString('id-ID')} karakter). Klik tombol Cek Redundansi.`;
+      return;
+    }
+
+    // Mode Foto / Screenshot Soal (PNG / JPG / WEBP) via OCR Lokal
+    if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(nameLower)) {
+      if (!ocrAuto && !ocrForce) {
+        statusEl.textContent = 'Aktifkan centang "OCR Otomatis" untuk membaca soal dari file gambar.';
+        this.toast('Centang OCR Otomatis untuk memindai gambar.', 'warn');
+        return;
+      }
+      try {
+        const ocrText = await this.runOcrOnImageFile(file, statusEl);
+        if (this._ocrCancelled) return;
+        if (!ocrText || ocrText.length < 20) {
+          statusEl.textContent = 'OCR tidak mendeteksi teks yang jelas pada gambar. Coba gunakan gambar beresolusi lebih tinggi.';
+          this.toast('Teks tidak terbaca jelas dari gambar.', 'warn');
+          return;
+        }
+        textEl.value = ocrText;
+        statusEl.textContent = `OCR gambar selesai (${ocrText.length.toLocaleString('id-ID')} karakter). Periksa cepat hasil teks di bawah lalu klik Cek Redundansi.`;
+        this.toast('OCR gambar berhasil! Silakan cek redundansi.', 'success');
+      } catch (err) {
+        statusEl.textContent = 'Gagal menjalankan OCR gambar: ' + err.message;
+        this.toast('Gagal OCR gambar.', 'warn');
+      }
       return;
     }
 
     if (nameLower.endsWith('.pdf')) {
-      statusEl.textContent = 'Membaca teks PDF secara lokal di browser...';
+      statusEl.textContent = 'Membaca lapisan teks PDF secara lokal di browser...';
       try {
         const pdfjs = await this.ensurePdfJsLoaded();
         const buf = await file.arrayBuffer();
         const pdf = await pdfjs.getDocument({ data: buf }).promise;
-        const maxPages = Math.min(pdf.numPages, 25);
-        let fullText = '';
-        let sampleChars = 0;
+        const maxTextPages = Math.min(pdf.numPages, 25);
+        const maxOcrPages = 15;
+        const pageTexts = {};
+        const scanPages = [];
 
-        for (let p = 1; p <= maxPages; p++) {
+        for (let p = 1; p <= maxTextPages; p++) {
           const page = await pdf.getPage(p);
           const content = await page.getTextContent();
-          const pageStr = content.items.map(it => it.str).join(' ').replace(/\s+/g, ' ');
-          if (p <= 3) sampleChars += pageStr.trim().length;
-          fullText += pageStr + '\n\n';
+          // Pertahankan struktur baris berdasarkan koordinat Y agar parser A-E lebih akurat
+          let lastY = null;
+          let pageStr = '';
+          for (const it of content.items) {
+            const y = Math.round(it.transform?.[5] || 0);
+            if (lastY !== null && Math.abs(y - lastY) > 4) pageStr += '\n';
+            else if (pageStr && !pageStr.endsWith(' ') && !pageStr.endsWith('\n')) pageStr += ' ';
+            pageStr += it.str;
+            lastY = y;
+          }
+          const cleanLen = pageStr.replace(/\s+/g, '').length;
+          if (ocrForce || cleanLen < 60) {
+            if (scanPages.length < maxOcrPages) scanPages.push(p);
+          } else {
+            pageTexts[p] = pageStr.trim();
+          }
         }
 
-        if (sampleChars < 120) {
-          statusEl.textContent = 'PDF terdeteksi hasil scan gambar (teks kosong). Gunakan PDF berbasis teks atau tempel teks soal.';
-          this.toast('PDF ini berupa scan gambar tanpa lapisan teks.', 'warn');
+        if (scanPages.length > 0) {
+          if (!ocrAuto && !ocrForce) {
+            if (Object.keys(pageTexts).length === 0) {
+              statusEl.textContent = 'PDF terdeteksi hasil scan gambar. Centang "OCR Otomatis" lalu pilih file lagi untuk memindai dengan OCR.';
+              this.toast('PDF ini berupa scan gambar. Aktifkan OCR Otomatis.', 'warn');
+              return;
+            }
+          } else {
+            const ocrMap = await this.runOcrOnPdfPages(pdf, scanPages, statusEl);
+            if (this._ocrCancelled) return;
+            for (const [pNum, txt] of Object.entries(ocrMap)) {
+              if (txt) pageTexts[Number(pNum)] = txt;
+            }
+          }
+        }
+
+        const orderedPages = Object.keys(pageTexts).map(Number).sort((a, b) => a - b);
+        const fullText = orderedPages.map(p => pageTexts[p]).join('\n\n').trim();
+
+        if (fullText.length < 30) {
+          statusEl.textContent = 'Tidak ada teks soal yang terbaca dari PDF ini (kemungkinan gambar terlalu buram atau terproteksi).';
+          this.toast('Teks PDF tidak terbaca.', 'warn');
           return;
         }
 
-        textEl.value = fullText.trim();
-        statusEl.textContent = `PDF berhasil diekstrak (${maxPages}/${pdf.numPages} hal, ${textEl.value.length.toLocaleString()} karakter). Klik Cek Redundansi.`;
+        textEl.value = fullText;
+        const ocrNote = scanPages.length > 0 && (ocrAuto || ocrForce)
+          ? ` (termasuk ${scanPages.length} hal via OCR lokal)`
+          : '';
+        statusEl.textContent = `PDF berhasil diekstrak: ${orderedPages.length}/${pdf.numPages} hal${ocrNote}, ${fullText.length.toLocaleString('id-ID')} karakter. Periksa cepat lalu klik Cek Redundansi.`;
+        this.toast(scanPages.length > 0 ? `OCR PDF selesai (${scanPages.length} hal dipindai)!` : 'PDF berhasil diekstrak!', 'success');
       } catch (err) {
         statusEl.textContent = 'Gagal membaca PDF: ' + err.message;
         this.toast('Gagal membaca PDF.', 'warn');
@@ -2556,16 +2817,20 @@ const App = {
       if (firstOptIndex < 15 || opts.length !== 5) continue;
 
       const pertanyaan = block.slice(0, firstOptIndex).replace(/\s+/g, ' ').trim();
-      const keyMatch = block.match(/(?:Kunci(?:\s+Jawaban)?|Jawaban)\s*[:\-]?\s*([A-Ea-e])\b/i);
+      const keyMatch = block.match(/(?:Kunci(?:\s+Jawaban)?|Jawab(?:an)?)\s*[:\-]?\s*([A-Ea-e])\b/i);
       const expMatch = block.match(/Pembahasan\s*[:\-]?\s*([\s\S]+)$/i);
       const kunciHuruf = keyMatch ? keyMatch[1].toLowerCase() : 'a';
       const pembahasan = expMatch
         ? expMatch[1].replace(/\s+/g, ' ').trim()
         : `Kunci jawaban: ${kunciHuruf.toUpperCase()} (perlu lengkapi pembahasan saat review staging).`;
 
-      const kunciObj = defaults.kategori === 'TKP'
-        ? { a: 5, b: 4, c: 3, d: 2, e: 1 }
-        : { kunci: kunciHuruf };
+      let kunciObj;
+      if (defaults.kategori === 'TKP') {
+        const rest = ['a', 'b', 'c', 'd', 'e'].filter(x => x !== kunciHuruf);
+        kunciObj = { [kunciHuruf]: 5, [rest[0]]: 4, [rest[1]]: 3, [rest[2]]: 2, [rest[3]]: 1 };
+      } else {
+        kunciObj = { kunci: kunciHuruf };
+      }
 
       items.push({
         tahap: defaults.tahap,
