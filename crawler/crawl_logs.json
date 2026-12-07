@@ -1,1 +1,316 @@
-{}
+{
+  "https://drive.usercontent.google.com/download?id=1PVmAky8T3KBC6seaUm_ZWCCrZ0Zgugrx&export=download&confirm=t": {
+    "content_hash": "2d7a65fc1a7deadca898fb63e68961738b8396cfe37d0a7c6042118aeff9ea22",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:42:12.275508+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1Rtt52nzmEL7Jhb1DcqxWI7-5DxwnS4Q1&export=download&confirm=t": {
+    "content_hash": "ffe964fc3ffe5cd8161e66ba67b82d651b90853c091c758b15fd7a3c690f0249",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:42:14.810493+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1sp0ZaN5v9daj1h2RQTfSrhbzClsFzyYW&export=download&confirm=t": {
+    "content_hash": "63ac2f64dc9d9af5f709ae2aba0fbaea03c031bc4086a45622e5a6c109753b52",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:42:19.085141+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1LyJmu21pLjnTVl4ceBKhZyyGYQIGS74S&export=download&confirm=t": {
+    "content_hash": "e73b7ed0d20258c99be1f631944f7243db90105ac3a33fda065ff2222a874c98",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:42:21.703897+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1MYbYhW14kPK8yjmtaI5djYzhkis6Otjt&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-07T01:42:27.161296+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1Ta8M3WvsZkUTKVaJTjabwuVRKKRCJZPm&export=download&confirm=t": {
+    "content_hash": "0abd76f3786fc176220aa339b283c819a58fa391b5a2797bfc0cbe770d7e475f",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:42:47.431021+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1NDO6-R0KeJz9q3tEcbVpNCnNkju_R-cK&export=download&confirm=t": {
+    "content_hash": "f30109061b61deb2e0b534a3e4fe96fd0df559d340343ce58c6728c26358f453",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:42:52.519691+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1MwGzB3dFVAIRcM6NtWsxvoUJ2jzP9ygq&export=download&confirm=t": {
+    "content_hash": "f5ff70dfd03ef050ed4320c26c27404894f844b5485f64468796212cb5770ba8",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:42:57.762203+00:00"
+  },
+  "https://katadata.co.id/lifestyle/varia/674426541c574/25-contoh-soal-skb-cpns-kemenkumham-lengkap-dengan-kunci-jawaban": {
+    "etag": "W/\"35662ca7df5f3c099a586ca72474c765\"",
+    "last_modified": "Mon, 26 Jan 2026 01:20:31 GMT",
+    "content_hash": "4efb808df9f5958b7828b5f6a9555aa9712cd42338001738ee0698250a105da8",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:43:02.569115+00:00"
+  },
+  "https://katadata.co.id/lifestyle/varia/67440055827aa/25-contoh-soal-skb-cpns-auditor-ahli-pertama-dan-kunci-jawabannya": {
+    "etag": "W/\"a3c82f5bd3d308caea43e0c7a431ec68\"",
+    "last_modified": "Wed, 28 Jan 2026 03:21:07 GMT",
+    "content_hash": "5617145c4d2aaaac2555266fc82c2809d63d293953e81f35e9d5b5d5c2437e73",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:43:04.264841+00:00"
+  },
+  "https://katadata.co.id/lifestyle/varia/673e185d339d1/25-contoh-soal-skb-cpns-kemenag-2024-dan-kunci-jawabannya": {
+    "etag": null,
+    "last_modified": "Sat, 14 Nov 2026 02:22:54 GMT",
+    "content_hash": "9a11d65a2213511692ec39ddde35820e6965b92c963c60703e0d5a8f6fa106cd",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:43:05.946880+00:00"
+  },
+  "https://katadata.co.id/lifestyle/varia/673d5bfc12e56/50-contoh-soal-skb-kejaksaan-cpns-2024-dan-kunci-jawabannya": {
+    "etag": null,
+    "last_modified": "Mon, 19 Jan 2026 16:16:21 GMT",
+    "content_hash": "b0666c54c495a5f8c56f385869aefe62f586b3d6e55578a92e26f77c36fe22ad",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:43:07.537522+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1SSdnE2ePYr1DhY9rk_wp35frCNeOG2JL&export=download&confirm=t": {
+    "content_hash": "544e839ab5d1bb32ae5037f3eed5d4333f2485a21f654f5403f978ffac49d86d",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:44:05.672703+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1H5vTi6ME43iXG2GYE1epL9MrrfgaVr_X&export=download&confirm=t": {
+    "content_hash": "959d7906dc821ab7d0466ca2f650d8a774fcbc1437cc6c1f8c05ce49155903b5",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:44:09.064831+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1w5Lk15xhFMRaNHxVFHPy_n1K2aKkZWx-&export=download&confirm=t": {
+    "content_hash": "c3d22f831cf9dedb6ae705538f8b22fb70dbfadf5ce2d053b3a2c3753a821ee5",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:44:12.317813+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1WjAnFA5E2X5_WgCCz7jl8YM0n3tNYPW_&export=download&confirm=t": {
+    "content_hash": "e698848508bf8fa8561b957b9c883b0d2ad10da95ec733b7b0ac4833883e155f",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:44:18.622205+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1NP76EzJI9ATbGrNXji8fkrsuiBUZ7G9c&export=download&confirm=t": {
+    "content_hash": "cabd91adb189fed58c38684544ca7fe60bf99b49b54b40656221ccb41c73ba94",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:44:22.379656+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1SO9qx0SYCO-vjjmFVYnKebHnh_fI3sEf&export=download&confirm=t": {
+    "content_hash": "e5a7ed1047327730df43c5dfbffa311a09f403e83d1829478206e2c26fcf710a",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:45:20.140655+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1Yv3goM82TqmdIgY6o-1ZbhPEp1Av-fQa&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-07T01:45:22.837904+00:00"
+  },
+  "https://www.detik.com/sulsel/berita/d-7573562/35-soal-twk-cpns-2024-gratis-lengkap-format-pdf-yuk-belajar": {
+    "consecutive_failures": 1,
+    "last_error": "HTTPSConnectionPool(host='www.detik.com', port=443): Read timed out. (read timeout=25)"
+  },
+  "https://www.detik.com/edu/detikpedia/d-7538801/30-contoh-soal-twk-cpns-2024-plus-kunci-jawaban-ayo-bersiap": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "9dda737063853c04ce6131e0b3f31aea55d76336901a7326c3e0a376edd880f1",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:45:58.174711+00:00"
+  },
+  "https://www.detik.com/sulsel/berita/d-7517017/40-contoh-soal-twk-cpns-2024-terbaru-lengkap-kunci-jawaban-pembahasannya": {
+    "consecutive_failures": 1,
+    "last_error": "HTTPSConnectionPool(host='www.detik.com', port=443): Read timed out. (read timeout=25)"
+  },
+  "https://www.detik.com/sulsel/berita/d-7382341/182-latihan-soal-cpns-online-skd-lengkap-dengan-kunci-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "0ead5f9987399a1f21c379e3e936bcfa6d555c48adf0c2ea004ac4dd8b927bc1",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:46:27.925020+00:00"
+  },
+  "https://www.detik.com/sulsel/berita/d-7333252/130-contoh-soal-latihan-skd-cpns-2024-tiu-twk-dan-tkp-serta-jawabannya": {
+    "consecutive_failures": 1,
+    "last_error": "HTTPSConnectionPool(host='www.detik.com', port=443): Read timed out. (read timeout=25)"
+  },
+  "https://drive.usercontent.google.com/download?id=1mFR7r1BF8O-Sa588ecmvSg2UcZoMuomQ&export=download&confirm=t": {
+    "content_hash": "a8f52203d546da30c5c77f2a11fe248c983cc110cacecd9132f55f63b50d2d1d",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:47:35.419874+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=15DRPBMkoDdJuxlM7-c2Eo9_8-wNVjn9K&export=download&confirm=t": {
+    "content_hash": "8422ce1c5185085a0ee6a138153892e9c6152c53a0537acea1f73bc9bc7447a4",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:47:38.825228+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1T6JS0CIxz5DCYww0-D4PpgWRb6C34i5l&export=download&confirm=t": {
+    "content_hash": "3cacec8d7aea33cde82a901cb8f61640b3468dd0088644e73c8bcad3fdd887b5",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:47:46.470798+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1IuUo2PrnlvG2Di46ULRWzVCC6voWrfcV&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-07T01:47:48.973799+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1i_x5rHwyY7CgwQ9CtnZ-2Di95BMsAzij&export=download&confirm=t": {
+    "content_hash": "9c3daaee8d8591601454a28826573cb3da4ae0672b72ed333af75bc4bf805175",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:47:57.365492+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1G-7RmNPVmdc4NSmRdH-TZ1CqGdjhncz1&export=download&confirm=t": {
+    "content_hash": "81fdbf12cffe285126edba79bc15b01fdc9b44f1b431b47fc8c00133df25391f",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:48:01.265719+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1cw2KIPf1myvyFNf0Nvzd8DtlVAiw8d3b&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-07T01:48:03.948987+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1ja1JuFfMzxfy56gBOMQLGYhwjyYlE57V&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-07T01:48:09.025903+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1l6wJcisrWPLXvCnzFQBiTGUCqexiPeym&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-07T01:48:12.611283+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1TAFpp0BHl4Uh_5buLNtC5hN8b0A4_JW9&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-07T01:48:15.987221+00:00"
+  },
+  "https://katadata.co.id/lifestyle/edukasi/66e92f79af921/25-contoh-soal-tiu-silogisme-cpns-2024-dan-kunci-jawabannya": {
+    "etag": null,
+    "last_modified": "Thu, 22 Jan 2026 18:17:06 GMT",
+    "content_hash": "426331a4b1592dc4298a60c9b02e394e6d242a0a5e734b2595976f54489100e8",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:48:19.335309+00:00"
+  },
+  "https://katadata.co.id/lifestyle/varia/66e12eca95632/30-contoh-soal-tiu-analogi-cpns-2024-dan-kunci-jawabannya": {
+    "etag": "W/\"85e336578264d37a86a881c17aa53c03\"",
+    "last_modified": "Thu, 29 Jan 2026 11:02:30 GMT",
+    "content_hash": "1a7fa600d484de48ffe058349818037e0c92e14abe4ce9c6d6b5ba7ae17f59ec",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:48:21.158396+00:00"
+  },
+  "https://katadata.co.id/lifestyle/varia/66cdad687b250/35-contoh-soal-cpns-sinonim-antonim-dan-analogi-pada-tiu": {
+    "etag": null,
+    "last_modified": "Sun, 08 Nov 2026 17:03:52 GMT",
+    "content_hash": "155ca489c5cf7efcc504aabadb1e0669604e711af27aca91a5723cb3409e2535",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:48:22.727789+00:00"
+  },
+  "https://katadata.co.id/info/65169cf33e20f/40-contoh-soal-analogi-cpns-untuk-belajar-di-rumah": {
+    "etag": null,
+    "last_modified": "Tue, 20 Jan 2026 10:50:35 GMT",
+    "content_hash": "8b177150d38021629e53f62a6f5af2a82fa55d5f2a72254e4f69a1d8b28b450e",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-07T01:48:24.459145+00:00"
+  },
+  "_source_stats": {
+    "GDrive #2 — Soal & Pembahasan CPNS + Subfolder SKB": {
+      "zero_streak": 0,
+      "total_yield": 56,
+      "runs": 1,
+      "last_yield": 56,
+      "last_run_at": "2026-12-07T01:58:10.959057+00:00"
+    },
+    "GDrive #8 — Asupan Otak Sebelum SKD (FR, SKB, TIU, TKP, TWK)": {
+      "zero_streak": 1,
+      "total_yield": 0,
+      "runs": 1,
+      "last_yield": 0,
+      "last_run_at": "2026-12-07T01:58:10.959078+00:00"
+    },
+    "Katadata — Tag Soal SKB CPNS (25-50 Soal/Artikel)": {
+      "zero_streak": 0,
+      "total_yield": 77,
+      "runs": 1,
+      "last_yield": 77,
+      "last_run_at": "2026-12-07T01:58:10.959083+00:00"
+    },
+    "GDrive #7 — Kumpulan Soal TIU & Bank Soal KanalCASN": {
+      "zero_streak": 0,
+      "total_yield": 26,
+      "runs": 1,
+      "last_yield": 26,
+      "last_run_at": "2026-12-07T01:58:10.959086+00:00"
+    },
+    "GDrive #5 — TIU Lengkap & Asesmen Diagnostik": {
+      "zero_streak": 0,
+      "total_yield": 3,
+      "runs": 1,
+      "last_yield": 3,
+      "last_run_at": "2026-12-07T01:58:10.959089+00:00"
+    },
+    "GDrive #4 — Sukses CPNS 2026 (Bank Soal & TryOut)": {
+      "zero_streak": 1,
+      "total_yield": 0,
+      "runs": 1,
+      "last_yield": 0,
+      "last_run_at": "2026-12-07T01:58:10.959091+00:00"
+    },
+    "Detik — Tag Contoh Soal TWK CPNS (Penalaran & FR)": {
+      "zero_streak": 0,
+      "total_yield": 103,
+      "runs": 1,
+      "last_yield": 103,
+      "last_run_at": "2026-12-07T01:58:10.959094+00:00"
+    },
+    "GDrive #3 — Amunisi SKD CPNS (10 Paket Simulasi Lengkap)": {
+      "zero_streak": 0,
+      "total_yield": 145,
+      "runs": 1,
+      "last_yield": 145,
+      "last_run_at": "2026-12-07T01:58:10.959096+00:00"
+    },
+    "GDrive #9 — CPNS + Formasi 2026 & Paket Simulasi TryOut": {
+      "zero_streak": 0,
+      "total_yield": 73,
+      "runs": 1,
+      "last_yield": 73,
+      "last_run_at": "2026-12-07T01:58:10.959098+00:00"
+    },
+    "GDrive #6 — Materi & Latihan Soal CPNS 2026 (FR & E-Book)": {
+      "zero_streak": 1,
+      "total_yield": 0,
+      "runs": 1,
+      "last_yield": 0,
+      "last_run_at": "2026-12-07T01:58:10.959101+00:00"
+    },
+    "Katadata — Tag Contoh Soal CPNS & FR HOTS (Al Faiz / Viracun Style)": {
+      "zero_streak": 0,
+      "total_yield": 75,
+      "runs": 1,
+      "last_yield": 75,
+      "last_run_at": "2026-12-07T01:58:10.959103+00:00"
+    }
+  }
+}
