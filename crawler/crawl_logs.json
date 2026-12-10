@@ -249,17 +249,17 @@
   "_source_stats": {
     "GDrive #2 — Soal & Pembahasan CPNS + Subfolder SKB": {
       "zero_streak": 0,
-      "total_yield": 202,
-      "runs": 3,
-      "last_yield": 128,
-      "last_run_at": "2026-12-09T04:45:02.847714+00:00"
+      "total_yield": 236,
+      "runs": 4,
+      "last_yield": 34,
+      "last_run_at": "2026-12-10T09:01:22.030684+00:00"
     },
     "GDrive #8 — Asupan Otak Sebelum SKD (FR, SKB, TIU, TKP, TWK)": {
-      "zero_streak": 1,
+      "zero_streak": 2,
       "total_yield": 11,
-      "runs": 3,
+      "runs": 4,
       "last_yield": 0,
-      "last_run_at": "2026-12-09T04:45:02.847738+00:00"
+      "last_run_at": "2026-12-10T09:01:22.030707+00:00"
     },
     "Katadata — Tag Soal SKB CPNS (25-50 Soal/Artikel)": {
       "zero_streak": 0,
@@ -270,17 +270,17 @@
     },
     "GDrive #7 — Kumpulan Soal TIU & Bank Soal KanalCASN": {
       "zero_streak": 0,
-      "total_yield": 153,
-      "runs": 3,
-      "last_yield": 99,
-      "last_run_at": "2026-12-09T04:45:02.847744+00:00"
+      "total_yield": 184,
+      "runs": 4,
+      "last_yield": 31,
+      "last_run_at": "2026-12-10T09:01:22.030714+00:00"
     },
     "GDrive #5 — TIU Lengkap & Asesmen Diagnostik": {
       "zero_streak": 0,
-      "total_yield": 31,
-      "runs": 3,
-      "last_yield": 18,
-      "last_run_at": "2026-12-09T04:45:02.847748+00:00"
+      "total_yield": 38,
+      "runs": 4,
+      "last_yield": 7,
+      "last_run_at": "2026-12-10T09:01:22.030717+00:00"
     },
     "GDrive #4 — Sukses CPNS 2026 (Bank Soal & TryOut)": {
       "zero_streak": 1,
@@ -291,17 +291,17 @@
     },
     "Detik — Tag Contoh Soal TWK CPNS (Penalaran & FR)": {
       "zero_streak": 0,
-      "total_yield": 240,
-      "runs": 2,
-      "last_yield": 137,
-      "last_run_at": "2026-12-08T07:00:13.474699+00:00"
+      "total_yield": 298,
+      "runs": 3,
+      "last_yield": 58,
+      "last_run_at": "2026-12-10T09:01:22.030722+00:00"
     },
     "GDrive #3 — Amunisi SKD CPNS (10 Paket Simulasi Lengkap)": {
       "zero_streak": 0,
-      "total_yield": 290,
-      "runs": 3,
-      "last_yield": 107,
-      "last_run_at": "2026-12-09T04:45:02.847752+00:00"
+      "total_yield": 415,
+      "runs": 4,
+      "last_yield": 125,
+      "last_run_at": "2026-12-10T09:01:22.030725+00:00"
     },
     "GDrive #9 — CPNS + Formasi 2026 & Paket Simulasi TryOut": {
       "zero_streak": 0,
@@ -326,10 +326,10 @@
     },
     "Detik — Tag Contoh Soal TIU CPNS (Numerik, Silogisme & Analitis)": {
       "zero_streak": 0,
-      "total_yield": 38,
-      "runs": 1,
-      "last_yield": 38,
-      "last_run_at": "2026-12-08T07:00:13.474695+00:00"
+      "total_yield": 124,
+      "runs": 2,
+      "last_yield": 86,
+      "last_run_at": "2026-12-10T09:01:22.030719+00:00"
     },
     "GDrive #1 — Kumpulan Ebook & Paket Bongkar CPNS": {
       "zero_streak": 1,
@@ -340,10 +340,10 @@
     },
     "Kompas — Tag Soal CPNS (Multi-Halaman)": {
       "zero_streak": 0,
-      "total_yield": 62,
-      "runs": 2,
-      "last_yield": 40,
-      "last_run_at": "2026-12-09T04:45:02.847758+00:00"
+      "total_yield": 97,
+      "runs": 3,
+      "last_yield": 35,
+      "last_run_at": "2026-12-10T09:01:22.030728+00:00"
     },
     "Suara — Tag Contoh Soal CPNS": {
       "zero_streak": 1,
@@ -351,6 +351,13 @@
       "runs": 1,
       "last_yield": 0,
       "last_run_at": "2026-12-09T04:45:02.847762+00:00"
+    },
+    "Detik — Tag Soal SKB CPNS": {
+      "zero_streak": 0,
+      "total_yield": 32,
+      "runs": 1,
+      "last_yield": 32,
+      "last_run_at": "2026-12-10T09:01:22.030710+00:00"
     }
   },
   "https://drive.usercontent.google.com/download?id=1rWl9-EqbWeNZg6DnZkAH4CLZH_ksfi4V&export=download&confirm=t": {
@@ -395,8 +402,12 @@
     "last_success_at": "2026-12-08T06:39:23.157140+00:00"
   },
   "https://www.detik.com/bali/berita/d-6934436/40-soal-skb-cpns-2023-lengkap-dengan-jawabannya-latihan-yuk": {
-    "consecutive_failures": 1,
-    "last_error": "HTTPSConnectionPool(host='www.detik.com', port=443): Read timed out. (read timeout=25)"
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "81d3fc9065eee073b522a1a19e1d75bdaa7e0657629b2bfcaf9d6809724dea65",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:44:24.259849+00:00"
   },
   "https://drive.usercontent.google.com/download?id=18gKGI7wN2itatt5_JztSm-LxqutTi3ae&export=download&confirm=t": {
     "content_hash": "16086066c4d2e776832581b34f11f3156db64c74cc18cc8eac3d77652e025472",
@@ -450,8 +461,12 @@
     "last_success_at": "2026-12-08T06:41:07.834793+00:00"
   },
   "https://www.detik.com/sulsel/berita/d-7336584/50-contoh-soal-tiu-cpns-2024-lengkap-dengan-kunci-jawaban-dan-pembahasannya": {
-    "consecutive_failures": 1,
-    "last_error": "HTTPSConnectionPool(host='www.detik.com', port=443): Read timed out. (read timeout=25)"
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "1653ba40279696f002f29c46b35f041c036cee2ceb219ec4870c5b8532d3916c",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:45:00.086340+00:00"
   },
   "https://storage.googleapis.com/wpc-storage/jadiasn.id/2024/01/ee7b2ce5-cpns-2022-peringkat-1-skd-cpns_compress.pdf": {
     "status": "PAUSED",
@@ -696,7 +711,7 @@
     "last_success_at": "2026-12-09T04:37:39.935762+00:00"
   },
   "https://www.suara.com/joglo/2023/09/07/143000/link-download-contoh-contoh-soal-cpns-2023-lengkap-dengan-kunci-jawaban": {
-    "consecutive_failures": 1,
+    "consecutive_failures": 2,
     "last_error": "404 Client Error: Not Found for url: https://www.suara.com/joglo/2023/09/07/143000/link-download-contoh-contoh-soal-cpns-2023-lengkap-dengan-kunci-jawaban?page=all"
   },
   "https://www.suara.com/news/2023/07/27/065145/kumpulan-soal-cpns-2023-pdf-try-out-dan-jawaban-materi-tkp-hingga-tiu": {
@@ -711,5 +726,143 @@
     "status": "ACTIVE",
     "last_error": "SKIPPED_NON_QUESTION_PAGE",
     "last_success_at": "2026-12-09T04:37:46.083919+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1gOaH_JN8VfQfhB14S4Wn2zpi5esjXcdY&export=download&confirm=t": {
+    "content_hash": "71f44fe6e738233771f2edd21fb47b074a5945d14b8be56dd0b80c06ff883cef",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:43:19.823699+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1wh1I2ZT2a2qpUb2pn74RVIGOfX3TqsmT&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-10T08:43:23.461346+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1N_6PQXrEu-EERcDUaX-xsNE3jaLRgaf0&export=download&confirm=t": {
+    "content_hash": "5d7ad8711178454abbe282b0b69210a38bc2cf30abd1d0f5254117113d484abf",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:43:45.296593+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1NC4QBBYX0yuRjR0HKPRP_ftp7TjqMKNN&export=download&confirm=t": {
+    "content_hash": "5df79cd3f5de2016bb12a2afd2ac7d52ef5cf749832332ba882b085bba2aa4b2",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:43:48.611418+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1MRXP14b8YhFV82EjQpzM4hMgij0alHIr&export=download&confirm=t": {
+    "content_hash": "0efd6a5b319afe566ee29f93202a0c5193d14b476108c7fec19fa591c6589647",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:43:51.555202+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1GrGlaqcsz5amNv1ewD9V0C9Xf2UqopBa&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-10T08:44:31.462219+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1EYDv0Az7jyHcw-qaLDpYWrlNE8OdY33r&export=download&confirm=t": {
+    "content_hash": "4d914c03c811d51fd046bd5e06d88c19062bcce444429b0f30dbb8070f0f2a72",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:44:35.271886+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1J5N1EN8GCd6T4ezIbrzGxNAVHHWh1IdR&export=download&confirm=t": {
+    "content_hash": "0841d46ab39fc49717980d6594d1a2574431e27cecafa82ffdad0655fe67859a",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:44:38.583830+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1RE77064_cBvnRn6m7x90IFMaaIgSs0eH&export=download&confirm=t": {
+    "content_hash": "57377b7ba829aa91bfa0bb590d422f1e671b88f6d63cb661d3c271a6212a211b",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:44:45.396166+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=11FNUZVRWFQAs3a0iMlR7Q4OF7cAZV2Sh&export=download&confirm=t": {
+    "content_hash": "d4d9758a1b5f7c0ade1a50ee6700cf72ef864e31a0178b6becfb820cac84404f",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:44:48.879658+00:00"
+  },
+  "https://www.detik.com/sulsel/berita/d-6993155/125-contoh-soal-skd-cpns-2023-lengkap-twk-tiu-tkp-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "63c70edfc91ce6a56907b12eaf4200d12374aa0c90693190b1683a3ee4197301",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:45:03.209152+00:00"
+  },
+  "https://www.detik.com/jogja/bisnis/d-7032406/60-soal-twk-skd-cpns-2023-lengkap-dengan-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "47ad3f15e3e4b73283e77e1ddd50257fb6389fff19739fda23ad64473386b1d2",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:45:30.014508+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1owvJrrPbnrF1P50Yl_crahbfOO4XOuUd&export=download&confirm=t": {
+    "content_hash": "e88fdbf83a5c9437d1c1d5fb0b09d542677f339dc48b60ae4a0ba4ba7cbe9e35",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:45:40.063691+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1CY1Zl_1Aon6lVFCAGADbTVSN0ROaiwwl&export=download&confirm=t": {
+    "content_hash": "bf903d4ad54540c5bcfc4fe59ba2f05514fdbb30e15a073be402d18fdebc24ae",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:45:42.639175+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1t-sh8c7gLzEXrxMsZhYQYk7BG6DQ44GS&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-10T08:46:06.795320+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1jCmE8VMnSUkoLlJ_avFD2r-5LIp3IvrT&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-10T08:46:11.685961+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1Ng-hkTucSO0u1cyvt4b7pxOr_n0CnQiO&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-10T08:46:17.129671+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/27/110000969/latihan-soal-tes-tiu-cpns-bab-deret-angka-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "0a78b849c27cc9befe7bd22c831f258815b1e4819d766c80e16b0d7ca26e1289",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:46:44.543153+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/27/100909669/10-latihan-soal-deret-angka-tes-cpns-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "5dfca91858aed7d26ac36db914df93613337efade0598e68dff2b08a875d078c",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:46:46.535399+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/27/080000969/10-latihan-soal-dan-jawaban-tes-cpns-materi-deret-angka": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "48a97c5ba9ffb7c78985e2712415e7a22526093d255a402a42d5dd5ee8796544",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:46:48.488354+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/26/090000669/latihan-soal-tes-twk-cpns-bab-bahasa-inggris-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "bc5a45cd3667e5d669e11c6882a7bfda8b07fc706cfd793dc2c92419932086cb",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-10T08:46:50.440690+00:00"
+  },
+  "https://www.suara.com/news/2021/08/05/103901/contoh-soal-cpns-2021-lengkap-twk-tiu-dan-tkp": {
+    "status": "ACTIVE",
+    "last_error": "SKIPPED_NON_QUESTION_PAGE",
+    "last_success_at": "2026-12-10T08:46:57.678413+00:00"
   }
 }
