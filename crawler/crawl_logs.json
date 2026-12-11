@@ -249,17 +249,17 @@
   "_source_stats": {
     "GDrive #2 — Soal & Pembahasan CPNS + Subfolder SKB": {
       "zero_streak": 0,
-      "total_yield": 236,
-      "runs": 4,
-      "last_yield": 34,
-      "last_run_at": "2026-12-10T09:01:22.030684+00:00"
+      "total_yield": 249,
+      "runs": 5,
+      "last_yield": 13,
+      "last_run_at": "2026-12-11T10:11:04.388122+00:00"
     },
     "GDrive #8 — Asupan Otak Sebelum SKD (FR, SKB, TIU, TKP, TWK)": {
-      "zero_streak": 2,
-      "total_yield": 11,
-      "runs": 4,
-      "last_yield": 0,
-      "last_run_at": "2026-12-10T09:01:22.030707+00:00"
+      "zero_streak": 0,
+      "total_yield": 21,
+      "runs": 5,
+      "last_yield": 10,
+      "last_run_at": "2026-12-11T10:11:04.388159+00:00"
     },
     "Katadata — Tag Soal SKB CPNS (25-50 Soal/Artikel)": {
       "zero_streak": 0,
@@ -269,18 +269,18 @@
       "last_run_at": "2026-12-07T01:58:10.959083+00:00"
     },
     "GDrive #7 — Kumpulan Soal TIU & Bank Soal KanalCASN": {
-      "zero_streak": 0,
+      "zero_streak": 1,
       "total_yield": 184,
-      "runs": 4,
-      "last_yield": 31,
-      "last_run_at": "2026-12-10T09:01:22.030714+00:00"
+      "runs": 5,
+      "last_yield": 0,
+      "last_run_at": "2026-12-11T10:11:04.388163+00:00"
     },
     "GDrive #5 — TIU Lengkap & Asesmen Diagnostik": {
       "zero_streak": 0,
-      "total_yield": 38,
-      "runs": 4,
-      "last_yield": 7,
-      "last_run_at": "2026-12-10T09:01:22.030717+00:00"
+      "total_yield": 75,
+      "runs": 5,
+      "last_yield": 37,
+      "last_run_at": "2026-12-11T10:11:04.388167+00:00"
     },
     "GDrive #4 — Sukses CPNS 2026 (Bank Soal & TryOut)": {
       "zero_streak": 1,
@@ -297,11 +297,11 @@
       "last_run_at": "2026-12-10T09:01:22.030722+00:00"
     },
     "GDrive #3 — Amunisi SKD CPNS (10 Paket Simulasi Lengkap)": {
-      "zero_streak": 0,
+      "zero_streak": 1,
       "total_yield": 415,
-      "runs": 4,
-      "last_yield": 125,
-      "last_run_at": "2026-12-10T09:01:22.030725+00:00"
+      "runs": 5,
+      "last_yield": 0,
+      "last_run_at": "2026-12-11T10:11:04.388171+00:00"
     },
     "GDrive #9 — CPNS + Formasi 2026 & Paket Simulasi TryOut": {
       "zero_streak": 0,
@@ -340,10 +340,10 @@
     },
     "Kompas — Tag Soal CPNS (Multi-Halaman)": {
       "zero_streak": 0,
-      "total_yield": 97,
-      "runs": 3,
-      "last_yield": 35,
-      "last_run_at": "2026-12-10T09:01:22.030728+00:00"
+      "total_yield": 123,
+      "runs": 4,
+      "last_yield": 26,
+      "last_run_at": "2026-12-11T10:11:04.388174+00:00"
     },
     "Suara — Tag Contoh Soal CPNS": {
       "zero_streak": 1,
@@ -711,8 +711,9 @@
     "last_success_at": "2026-12-09T04:37:39.935762+00:00"
   },
   "https://www.suara.com/joglo/2023/09/07/143000/link-download-contoh-contoh-soal-cpns-2023-lengkap-dengan-kunci-jawaban": {
-    "consecutive_failures": 2,
-    "last_error": "404 Client Error: Not Found for url: https://www.suara.com/joglo/2023/09/07/143000/link-download-contoh-contoh-soal-cpns-2023-lengkap-dengan-kunci-jawaban?page=all"
+    "consecutive_failures": 3,
+    "last_error": "404 Client Error: Not Found for url: https://www.suara.com/joglo/2023/09/07/143000/link-download-contoh-contoh-soal-cpns-2023-lengkap-dengan-kunci-jawaban?page=all",
+    "status": "PAUSED"
   },
   "https://www.suara.com/news/2023/07/27/065145/kumpulan-soal-cpns-2023-pdf-try-out-dan-jawaban-materi-tkp-hingga-tiu": {
     "etag": null,
@@ -864,5 +865,102 @@
     "status": "ACTIVE",
     "last_error": "SKIPPED_NON_QUESTION_PAGE",
     "last_success_at": "2026-12-10T08:46:57.678413+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=165E-TeRgObvCBJynsL12Y9Clj1LYU9j1&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-11T09:57:54.894431+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1g_6QYpf1AuvrsWlB9dSkQwYICf063lz0&export=download&confirm=t": {
+    "content_hash": "0956c2ec115f41f8eb0ce1de1c049b7b90d8a2ec88bd5c55bc2364275a62db4e",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-11T09:57:59.046285+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1N6kF08BwjpqbpoJaSLv7NP18LEuOOWEQ&export=download&confirm=t": {
+    "content_hash": "492d7d89217bdccf2ad5edf7c1e2382b3084eacf8470f011e5de0c0ecac7c14c",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-11T09:58:14.512099+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1NeMMvGsex5kbPkuQy2akcY4KveO4dvV9&export=download&confirm=t": {
+    "content_hash": "a0579547fd629dbc8f90f14a7124913d8cb557e3a775920c265ce06e8b1de431",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-11T09:58:19.147871+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1M7FyhuntbD7IFKGP_Aj8Vz5jSQ-QFgcm&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-11T09:58:22.585992+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1kdyHRumHmNPZFB1VcRzr5cyFl9bAPWay&export=download&confirm=t": {
+    "content_hash": "1e4200e395ef0f40500a7d6018e1f720995cada79bd1c82c693cf1e8e51551cc",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-11T09:58:39.856557+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1PW3Mmms6uxzIw7H_DxsFRmVyNczFg5Gh&export=download&confirm=t": {
+    "content_hash": "5b07abe18eb163f11c0fd609656d68ff3de555a5698528912d46551b48fc7dc2",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-11T09:58:46.326186+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1Loxz1kHvw-Xf08kAb-qPOZvxnfu966Sz&export=download&confirm=t": {
+    "content_hash": "2a9e25f57dc7345556c73320858aae3ea2ba4d5b84b3e77b8479f9d80acebc66",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-11T09:58:49.902003+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1y_YmXBPAksXBHF_tbBiNS9n0bEH635ak&export=download&confirm=t": {
+    "content_hash": "baadefd7c4141b0818d5223b1c9638ec2248a77f3355fd036a28cdc615b42422",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-11T10:01:48.359728+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1gwO_Ne9iGbp1Gmx7qmKSuQcHfbsgrH9a&export=download&confirm=t": {
+    "content_hash": "ce1caf6629e2e101a65b9fe2865ad8e1e236cb024f740d76a816c9d33aa497a2",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-11T10:01:50.833762+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1adDYJievmyoBev55QiNf8bntOQb1z8r2&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-11T10:02:11.783900+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1WOJs-X-934Cv0SDLOCvcZPfqQs3qf2-j&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-11T10:02:16.397805+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1_va1LsL4YksN4WKqp2OIXHQMvLw5oxI_&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-11T10:02:19.577170+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/26/080000969/10-latihan-soal-tes-twk-cpns-bab-bahasa-inggis-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "dca356267e125df66bc8e64e5d2efd5b7886507af60a503cab188dee4b1cbcef",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-11T10:02:50.116305+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/26/070000569/latihan-soal-tes-twk-cpns-bab-bahasa-indonesia-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "429e969e9d951f95ff5317f5f5fc5997a032aea8b00fedd27cea944db6264e11",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-11T10:02:52.369737+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/25/090000869/7-latihan-soal-tes-twk-cpns-bab-bahasa-indonesia-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "db14de30b9ee43f6cabf04f0e4258cecaf94dc249ac08377df8a20aefa2cdd6d",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-11T10:02:54.686268+00:00"
   }
 }
