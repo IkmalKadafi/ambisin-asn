@@ -256,10 +256,10 @@
     },
     "GDrive #8 — Asupan Otak Sebelum SKD (FR, SKB, TIU, TKP, TWK)": {
       "zero_streak": 0,
-      "total_yield": 21,
-      "runs": 5,
-      "last_yield": 10,
-      "last_run_at": "2026-12-11T10:11:04.388159+00:00"
+      "total_yield": 24,
+      "runs": 6,
+      "last_yield": 3,
+      "last_run_at": "2026-12-12T10:32:53.510063+00:00"
     },
     "Katadata — Tag Soal SKB CPNS (25-50 Soal/Artikel)": {
       "zero_streak": 0,
@@ -277,10 +277,10 @@
     },
     "GDrive #5 — TIU Lengkap & Asesmen Diagnostik": {
       "zero_streak": 0,
-      "total_yield": 75,
-      "runs": 5,
-      "last_yield": 37,
-      "last_run_at": "2026-12-11T10:11:04.388167+00:00"
+      "total_yield": 76,
+      "runs": 6,
+      "last_yield": 1,
+      "last_run_at": "2026-12-12T10:32:53.510095+00:00"
     },
     "GDrive #4 — Sukses CPNS 2026 (Bank Soal & TryOut)": {
       "zero_streak": 1,
@@ -297,11 +297,11 @@
       "last_run_at": "2026-12-10T09:01:22.030722+00:00"
     },
     "GDrive #3 — Amunisi SKD CPNS (10 Paket Simulasi Lengkap)": {
-      "zero_streak": 1,
+      "zero_streak": 2,
       "total_yield": 415,
-      "runs": 5,
+      "runs": 6,
       "last_yield": 0,
-      "last_run_at": "2026-12-11T10:11:04.388171+00:00"
+      "last_run_at": "2026-12-12T10:32:53.510099+00:00"
     },
     "GDrive #9 — CPNS + Formasi 2026 & Paket Simulasi TryOut": {
       "zero_streak": 0,
@@ -311,11 +311,12 @@
       "last_run_at": "2026-12-08T07:00:13.474705+00:00"
     },
     "GDrive #6 — Materi & Latihan Soal CPNS 2026 (FR & E-Book)": {
-      "zero_streak": 2,
+      "zero_streak": 3,
       "total_yield": 0,
-      "runs": 2,
+      "runs": 3,
       "last_yield": 0,
-      "last_run_at": "2026-12-08T07:00:13.474708+00:00"
+      "last_run_at": "2026-12-12T10:32:53.510104+00:00",
+      "cooldown_until": "2026-12-19T10:32:53.510106+00:00"
     },
     "Katadata — Tag Contoh Soal CPNS & FR HOTS (Al Faiz / Viracun Style)": {
       "zero_streak": 0,
@@ -962,5 +963,72 @@
     "consecutive_failures": 0,
     "status": "ACTIVE",
     "last_success_at": "2026-12-11T10:02:54.686268+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1bqWc9RAlTu-sTfv0JWyT2ejsXT6hx-IW&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-12T10:24:41.396374+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1vzM-e0EWXsQASOx_xUKMpt2oaS2t21IZ&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-12T10:24:44.782942+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1MGoxMdBcw_OKU57XyTm0wdOUN0fA-YNy&export=download&confirm=t": {
+    "content_hash": "d11039e572746021646ae2c0f40248da1fce4cdfb3ad1cd491287cec2faec1ee",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-12T10:24:59.739448+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1MFJoqU8k3WWN8kpeBusAd4LSqw9zC_pv&export=download&confirm=t": {
+    "content_hash": "3563f975356609f5d4334be63ce543e1389ecc7f76e80e16165ecb1def569dbc",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-12T10:25:02.632456+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1M1ASZYKbRZgerIeH5bwYJTlcgVDFHXeV&export=download&confirm=t": {
+    "content_hash": "f0a7e927c6770504a1a5add7fb4e2e7e6451bd9108671a5ade3800aab63a4eb3",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-12T10:25:06.694854+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1OrNahrKG5jjkJGulih2EDgOaiBgA6Wqt&export=download&confirm=t": {
+    "content_hash": "1e23128734ea20d9d52910a30b97aee33c7d333a50ec20f4b6ee02d7d05264dc",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-12T10:25:26.187322+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1oWEur4HJ6335Bl0KKOrUm8l8w9sz4f4d&export=download&confirm=t": {
+    "content_hash": "14f55b3599a3e6049f3c928f59f28c1bf37791d6e2660d7f2840454be6d4ac9f",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-12T10:25:29.574010+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1qsdCNuodyK8mKUuBlXKnwK5zLNJqJV-i&export=download&confirm=t": {
+    "content_hash": "d15c9d3cd98de020038e3d5d7b8336148f7f990ab1392c42e31c4b31ab655168",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-12T10:28:10.619135+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1FQOhasgNI5-zagtLzHCk7h9C1yvX_lRy&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-12T10:28:15.773566+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1kn55ECEyPHGSSGeCgz8btAM2LwlQr674&export=download&confirm=t": {
+    "content_hash": "0201b1e590808e99c1fd321cc81796c85d8f45df2e0936a1cef428e1ea9117db",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-12T10:28:36.205605+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1JOQMozLkjoBR_ls1ZHXvA-vT3tcgnWrH&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-12T10:28:40.863347+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=16LMRZkS0qqUkaAKeTqNV_j3WJRiYfdWB&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-12T10:28:45.341694+00:00"
   }
 }
