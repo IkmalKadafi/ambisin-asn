@@ -256,10 +256,10 @@
     },
     "GDrive #8 — Asupan Otak Sebelum SKD (FR, SKB, TIU, TKP, TWK)": {
       "zero_streak": 0,
-      "total_yield": 24,
-      "runs": 6,
-      "last_yield": 3,
-      "last_run_at": "2026-12-12T10:32:53.510063+00:00"
+      "total_yield": 25,
+      "runs": 7,
+      "last_yield": 1,
+      "last_run_at": "2026-12-13T08:29:20.943294+00:00"
     },
     "Katadata — Tag Soal SKB CPNS (25-50 Soal/Artikel)": {
       "zero_streak": 0,
@@ -277,10 +277,10 @@
     },
     "GDrive #5 — TIU Lengkap & Asesmen Diagnostik": {
       "zero_streak": 0,
-      "total_yield": 76,
-      "runs": 6,
-      "last_yield": 1,
-      "last_run_at": "2026-12-12T10:32:53.510095+00:00"
+      "total_yield": 107,
+      "runs": 7,
+      "last_yield": 31,
+      "last_run_at": "2026-12-13T08:29:20.943322+00:00"
     },
     "GDrive #4 — Sukses CPNS 2026 (Bank Soal & TryOut)": {
       "zero_streak": 1,
@@ -341,10 +341,10 @@
     },
     "Kompas — Tag Soal CPNS (Multi-Halaman)": {
       "zero_streak": 0,
-      "total_yield": 123,
-      "runs": 4,
-      "last_yield": 26,
-      "last_run_at": "2026-12-11T10:11:04.388174+00:00"
+      "total_yield": 162,
+      "runs": 5,
+      "last_yield": 39,
+      "last_run_at": "2026-12-13T08:29:20.943327+00:00"
     },
     "Suara — Tag Contoh Soal CPNS": {
       "zero_streak": 1,
@@ -1030,5 +1030,71 @@
     "status": "PAUSED",
     "last_error": "SCAN_ONLY_PDF",
     "last_success_at": "2026-12-12T10:28:45.341694+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1Nc5YgWtTuTS_gHLNQQEvD8AuMj1zlmrP&export=download&confirm=t": {
+    "content_hash": "60e2413522e0f6ca2f224ba8a4df3b56220b90cc17ba326e4d0c82fe2d762e6d",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-13T08:22:40.914467+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1MFjF68Kg2t1fpHp1nDtQMNBgDglXP45y&export=download&confirm=t": {
+    "content_hash": "c61bc6ca3920a596c3a078fa701bf432f14d26dd1a3a9bf048905476f7bd46f6",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-13T08:22:45.340459+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1MPNyCcq97gmgNYOe6XFtTHP7nq0AGp-9&export=download&confirm=t": {
+    "content_hash": "212cfabadd804a03bb8e11fbd16e3449509166ec0c78bbad181814ecad00e99b",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-13T08:22:48.370037+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1_IhemIlvkRIp-ByRNch5tMNZZlNYwxfD&export=download&confirm=t": {
+    "content_hash": "a5790c5e44ca1819b47e290f596264374fc13a7b3e356d92033d1b5cb1dbf301",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-13T08:24:00.740469+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1ZGKP_18MFeGF9cd3em5XOGVLuM0j8IvY&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-13T08:26:59.015351+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=17mB0FIytM7eYtrSzU1NvUFA9gJjJ_Pyu&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-13T08:27:02.873523+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/25/080000869/latihan-soal-tes-twk-cpns-bab-sejarah-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "4c5a44dacd064b5ac3bc3924f685747a3f65832c8b5685aed80f5c49f9c06202",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-13T08:27:40.980933+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/25/070000169/10-latihan-soal-tes-twk-cpns-bab-sejarah-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "988c19623ad02d812da116586ae208410434ab458f2e5c141e128001e86b076d",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-13T08:27:43.095872+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/23/100000369/latihan-soal-tes-twk-cpns-bab-tata-negara-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "97b3c11114c2746f18e25e6448f85969097711324742a108463de5e854413888",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-13T08:27:45.405980+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/23/090000269/10-latihan-soal-tes-twk-cpns-bab-tata-negara-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "fe658971af1dc2595186fd550dfe319adf3f895771eca3aca01e2ebe5f8a33e9",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-13T08:27:47.500543+00:00"
   }
 }
