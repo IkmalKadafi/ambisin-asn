@@ -256,10 +256,10 @@
     },
     "GDrive #8 — Asupan Otak Sebelum SKD (FR, SKB, TIU, TKP, TWK)": {
       "zero_streak": 0,
-      "total_yield": 25,
-      "runs": 7,
-      "last_yield": 1,
-      "last_run_at": "2026-12-13T08:29:20.943294+00:00"
+      "total_yield": 86,
+      "runs": 8,
+      "last_yield": 61,
+      "last_run_at": "2026-12-14T09:01:50.531785+00:00"
     },
     "Katadata — Tag Soal SKB CPNS (25-50 Soal/Artikel)": {
       "zero_streak": 0,
@@ -341,10 +341,10 @@
     },
     "Kompas — Tag Soal CPNS (Multi-Halaman)": {
       "zero_streak": 0,
-      "total_yield": 162,
-      "runs": 5,
-      "last_yield": 39,
-      "last_run_at": "2026-12-13T08:29:20.943327+00:00"
+      "total_yield": 194,
+      "runs": 6,
+      "last_yield": 32,
+      "last_run_at": "2026-12-14T09:01:50.531807+00:00"
     },
     "Suara — Tag Contoh Soal CPNS": {
       "zero_streak": 1,
@@ -1096,5 +1096,55 @@
     "consecutive_failures": 0,
     "status": "ACTIVE",
     "last_success_at": "2026-12-13T08:27:47.500543+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1M1V1VV_ijbni-OBkR-orfdRGDEbiTkrB&export=download&confirm=t": {
+    "content_hash": "77854eb0af580c8792b6b18a705baa77690d9467cfa116f786c77da91bbf7c3e",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-14T08:53:29.115746+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1M3LPDSXyniJim8rktc2Pxrtha70lWyp7&export=download&confirm=t": {
+    "content_hash": "9b261ec1a71be4186f8d4b9e4afb95ee2b94afaa2af0cd165cb2bca929841456",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-14T08:53:34.741800+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1N4P058eK2wnjhjWXhEHEV8IRisomRmKn&export=download&confirm=t": {
+    "content_hash": "cdd1c88658d8baf919afeb998e10ffd48c746f0d9cf56a518de1cca073b486dc",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-14T08:53:38.978524+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/21/193000069/latihan-soal-tes-tiu-cpns-bab-tes-bakat-numerik-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "6d9421b71307883f7b3e8a363e0fb26698176c70752d5f2cf0f7923461e75b6d",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-14T08:59:34.913131+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/21/184202969/10-latihan-soal-tes-tiu-cpns-bab-tes-bakat-numerik-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "bc4026ef6cd3115419058a7fd95c9e25675b61ca10348523ab0f68df3484d315",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-14T08:59:37.235906+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/18/090000869/15-latihan-soal-tes-tiu-cpns-bab-tes-analog-verbal-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "9242ea9f44e4c8fd56f1acea15780b1dbdf3e33ae4a57f98a18fbd4ef4a7c701",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-14T08:59:40.015348+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/18/080000369/latihan-soal-tes-tiu-cpns-bab-tes-analog-verbal-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "7f5a319976e25863ae53a383e68e069f49a701259cb62575319dfce27dc7466c",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-14T08:59:42.217126+00:00"
   }
 }
