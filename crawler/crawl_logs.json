@@ -341,10 +341,10 @@
     },
     "Kompas — Tag Soal CPNS (Multi-Halaman)": {
       "zero_streak": 0,
-      "total_yield": 194,
-      "runs": 6,
-      "last_yield": 32,
-      "last_run_at": "2026-12-14T09:01:50.531807+00:00"
+      "total_yield": 199,
+      "runs": 7,
+      "last_yield": 5,
+      "last_run_at": "2026-12-15T15:02:31.961829+00:00"
     },
     "Suara — Tag Contoh Soal CPNS": {
       "zero_streak": 1,
@@ -1146,5 +1146,18 @@
     "consecutive_failures": 0,
     "status": "ACTIVE",
     "last_success_at": "2026-12-14T08:59:42.217126+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1ND223ac6C0ohA1HkNT-TLjlU2WxP5ww7&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-15T14:54:45.270343+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/17/090000869/latihan-soal-tes-tiu-cpns-bab-logika-arismetik-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "1b2e84f2978c1e4d4842645de6189f0059a13875373b4e79412f2aceca991007",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-15T14:59:05.816347+00:00"
   }
 }
