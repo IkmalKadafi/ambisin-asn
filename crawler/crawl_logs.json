@@ -341,10 +341,10 @@
     },
     "Kompas — Tag Soal CPNS (Multi-Halaman)": {
       "zero_streak": 0,
-      "total_yield": 199,
-      "runs": 7,
-      "last_yield": 5,
-      "last_run_at": "2026-12-15T15:02:31.961829+00:00"
+      "total_yield": 209,
+      "runs": 8,
+      "last_yield": 10,
+      "last_run_at": "2026-12-17T01:21:36.798858+00:00"
     },
     "Suara — Tag Contoh Soal CPNS": {
       "zero_streak": 1,
@@ -1159,5 +1159,34 @@
     "consecutive_failures": 0,
     "status": "ACTIVE",
     "last_success_at": "2026-12-15T14:59:05.816347+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/17/162558069/latihan-soal-tes-tiu-cpns-bab-tes-verbal-sinonim-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "39c093bfdfc62bf6632b5464edb8be2db3105d6025b9673f263e2ad5f63ed006",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-17T01:20:45.831217+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/16/190000469/latihan-soal-tes-tiu-cpns-bab-logika-arismetik-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "19c9ee838f8e0147684e08b952fc61c51ea9e8df5db8c8031e2950fc7853940a",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-17T01:20:47.935857+00:00"
+  },
+  "https://www.kompas.com/skola/read/2024/09/16/180000469/5-latihan-soal-tes-tiu-cpns-bab-logika-arismetik-beserta-jawabannya": {
+    "etag": null,
+    "last_modified": null,
+    "content_hash": "85caa577a028a60d8afba77c38ad4bfb6fa44d7ae3854ac9faec98a0cef27540",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2026-12-17T01:20:49.955484+00:00"
+  },
+  "https://www.kompas.com/tren/read/2023/09/14/200000565/contoh-soal-twk-tiu-dan-tkp-pada-tahapan-skd-cpns-2023": {
+    "status": "ACTIVE",
+    "last_error": "SKIPPED_NON_QUESTION_PAGE",
+    "last_success_at": "2026-12-17T01:20:51.985533+00:00"
   }
 }
