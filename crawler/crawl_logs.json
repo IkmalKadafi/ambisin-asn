@@ -1188,5 +1188,20 @@
     "status": "ACTIVE",
     "last_error": "SKIPPED_NON_QUESTION_PAGE",
     "last_success_at": "2026-12-17T01:20:51.985533+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=17ugzsUOQhyJxO6OwgH70-2eObZfh816T&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-19T22:48:51.781517+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1HWz1NhGVyxeJNk0a6kGnyWYEP6c6wmAX&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-19T22:48:56.690855+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1uvmm5nrZ_7W8_xh9MSQhUcFxh41iVFLy&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-19T22:49:00.331787+00:00"
   }
 }
