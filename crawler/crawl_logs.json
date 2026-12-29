@@ -1214,5 +1214,15 @@
     "consecutive_failures": 0,
     "status": "ACTIVE",
     "last_success_at": "2026-12-22T02:02:01.413924+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1WFGSqCtesGeRsxbUn4md2ybmfkpJgcN9&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-29T02:46:14.457246+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1_XKnfezJE0-U_sd5Tn4V0vca3fp6TWMF&export=download&confirm=t": {
+    "status": "PAUSED",
+    "last_error": "SCAN_ONLY_PDF",
+    "last_success_at": "2026-12-29T02:46:17.727601+00:00"
   }
 }
