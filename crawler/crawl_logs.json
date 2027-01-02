@@ -311,11 +311,12 @@
       "last_run_at": "2026-12-08T07:00:13.474705+00:00"
     },
     "GDrive #6 — Materi & Latihan Soal CPNS 2026 (FR & E-Book)": {
-      "zero_streak": 2,
+      "zero_streak": 3,
       "total_yield": 3,
-      "runs": 7,
+      "runs": 8,
       "last_yield": 0,
-      "last_run_at": "2027-01-01T01:13:23.395890+00:00"
+      "last_run_at": "2027-01-02T01:06:20.738142+00:00",
+      "cooldown_until": "2027-01-09T01:06:20.738165+00:00"
     },
     "Katadata — Tag Contoh Soal CPNS & FR HOTS (Al Faiz / Viracun Style)": {
       "zero_streak": 0,
@@ -1241,5 +1242,11 @@
     "consecutive_failures": 0,
     "status": "ACTIVE",
     "last_success_at": "2027-01-01T01:12:50.560618+00:00"
+  },
+  "https://drive.usercontent.google.com/download?id=1lXpzozELN6-VewdLQRFt2HqMq1UPornx&export=download&confirm=t": {
+    "content_hash": "f61f0a94fa1e2584deacf2ce0d853e5112ca40d8856afb8ba298985391535d7e",
+    "consecutive_failures": 0,
+    "status": "ACTIVE",
+    "last_success_at": "2027-01-02T01:05:43.554165+00:00"
   }
 }
